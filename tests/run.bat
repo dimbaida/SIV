@@ -76,7 +76,7 @@ rem One process for each sample. The pipe makes this wait until all of them are
 rem done. Whether it passed is in the last line of each result.
 (
     for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
-        start /b %OUT%\test_core tests\samples %%~nxf >%OUT%\damaged_%%~nxf.txt
+        @start /b %OUT%\test_core tests\samples %%~nxf >%OUT%\damaged_%%~nxf.txt
     )
 ) 2>&1 | more
 for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (

@@ -29,6 +29,11 @@ static bool check(bool ok, const char *text, int line)
     return ok;
 }
 
+// Samples that are also tested with every byte inverted.
+static const char *const inverted[] = {
+    "exr_zip.exr", "hdr_rgbe.hdr", "tga_rgba_rle.tga",
+};
+
 static void test_format(void)
 {
     static const char *const system[] = {
@@ -239,6 +244,20 @@ done:
     free(data);
 }
 
+// A renamed sample would otherwise be skipped silently.
+static void test_inverted_exist(const char *dir)
+{
+    for (size_t n = 0; n < COUNT(inverted); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/%s", dir, inverted[n]);
+        void *data = test_read_file(path, &size);
+        if (!CHECK(data && size))
+            fprintf(stderr, "%s is missing\n", path);
+        free(data);
+    }
+}
+
 // orig is NULL if the size can be different.
 static void check_damaged(enum image_format format, const void *data,
                           size_t len, const struct image *orig)
@@ -267,9 +286,6 @@ static void check_damaged(enum image_format format, const void *data,
 
 static void test_damaged(const char *dir, const char *name)
 {
-    static const char *const inverted[] = {
-        "exr_zip.exr", "hdr_rgbe.hdr", "tga_rgba_rle.tga",
-    };
     char path[1024], err[256] = "";
     size_t size;
     snprintf(path, sizeof(path), "%s/%s", dir, name);
@@ -330,6 +346,7 @@ int main(int argc, char **argv)
         test_luminance_chroma(argv[1]);
         test_largest_coordinates(argv[1], "exr_none.exr");
         test_largest_coordinates(argv[1], "exr_noalpha.exr");
+        test_inverted_exist(argv[1]);
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

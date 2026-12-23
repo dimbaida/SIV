@@ -72,7 +72,8 @@ diff build/mac/tests/core.txt tests/golden/core.txt || {
 echo "All results are the same as in tests/golden."
 
 echo "Testing core/..."
-$GUARD build/mac/tests/test_core tests/samples
+$GUARD build/mac/tests/test_core tests/samples 2>&1 |
+    { grep -v ^GuardMalloc || true; }
 
 echo "Testing damaged files..."
 DAMAGED=$(cd tests/samples && ls exr_* hdr_* tga_*)

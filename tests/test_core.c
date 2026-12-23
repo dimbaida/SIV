@@ -821,6 +821,76 @@ static void test_info_fill(const char *dir)
     check_line("Color space   not specified, shown as sRGB", __LINE__);
 }
 
+// What is said if the app can't read a profile that could be there.
+static void test_info_unsure(const char *dir)
+{
+    static const char unknown[] = "Color space   unknown, shown as sRGB";
+    static const char missing[] = "Color space   not specified, shown as sRGB";
+    static const struct {
+        const char *name, *format;
+        int exif_space;
+        size_t len; // 0 for the whole file
+        const char *color, *gamma; // NULL if there is no such line
+    } files[] = {
+        {"anim.gif", "GIF", 0, 0, unknown, NULL},
+        {"rgb.bmp", "BMP", 0, 0, unknown, NULL},
+        {"icc_table.tif", "TIFF", 0, 0, unknown, NULL},
+        {"icc_v2.png", "PNG", 0, 0, unknown, NULL},
+        {"icc.jpg", "JPEG", 0, 0, unknown, NULL},
+        // Searched up to the pixels, and only up to the header.
+        {"plain.png", "PNG", 0, 0, missing, "Gamma         not specified"},
+        {"plain.jpg", "JPEG", 0, 0, missing, "Gamma         not specified"},
+        {"plain.png", "PNG", 0, 33, unknown, NULL},
+        {"plain.jpg", "JPEG", 0, 20, unknown, NULL},
+        // Something else says it.
+        {"cicp.png", "PNG", 0, 0, "Color space   Display P3 (cICP)",
+         "Gamma         sRGB curve (about 2.2)"},
+        {"srgb.png", "PNG", 0, 0, "Color space   sRGB",
+         "Gamma         sRGB curve (about 2.2)"},
+        {"gamma.png", "PNG", 0, 0, missing,
+         "Gamma         2.2 (stored as 0.45455)"},
+        // With gAMA, but without the pixels.
+        {"gamma.png", "PNG", 0, 49, missing,
+         "Gamma         2.2 (stored as 0.45455)"},
+        {"icc.jpg", "JPEG", 1, 0, "Color space   sRGB",
+         "Gamma         sRGB curve (about 2.2)"},
+        {"icc.jpg", "JPEG", 2, 0, "Color space   Adobe RGB (EXIF)",
+         "Gamma         2.2"},
+    };
+    for (size_t n = 0; n < COUNT(files); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/../info/%s", dir, files[n].name);
+        void *data = test_read_file(path, &size);
+        struct system_info info = {
+            .format = files[n].format, .exif_space = files[n].exif_space,
+            .icc_unsure = true,
+        };
+        if (!CHECK(data))
+            continue;
+        describe(FORMAT_SYSTEM, &info, data, files[n].len ? files[n].len :
+                                                            size);
+        check_line(files[n].color, __LINE__);
+        if (files[n].gamma)
+            check_line(files[n].gamma, __LINE__);
+        else
+            CHECK(!strstr(info_text, "Gamma"));
+        // The flag doesn't matter if the profile could be read.
+        info.icc = made_up;
+        describe(FORMAT_SYSTEM, &info, data, size);
+        CHECK(!strstr(info_text, "unknown"));
+        free(data);
+    }
+
+    static const struct system_info linear = {
+        .format = "other", .is_float = true, .icc_unsure = true,
+    };
+    describe(FORMAT_SYSTEM, &linear, "", 0);
+    CHECK(!strcmp(info_text, "Format        other\n"
+                             "File size     0 bytes\n"
+                             "Color space   unknown, shown as linear"));
+}
+
 static void test_info_sof(void)
 {
     static const struct {
@@ -1613,6 +1683,7 @@ int main(int argc, char **argv)
         test_info_taken();
         test_info_fill(argv[1]);
         test_info_sof();
+        test_info_unsure(argv[1]);
         test_info_system(argv[1]);
         test_info_endless();
         test_icc();

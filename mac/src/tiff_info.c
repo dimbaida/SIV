@@ -9,7 +9,8 @@
 struct reader {
     const struct source *src;
     bool big_endian;
-    bool failed; // something couldn't be read
+    bool failed;   // something couldn't be read
+    bool searched; // the whole directory
 };
 
 enum {
@@ -159,6 +160,7 @@ static bool find_fields(struct reader *r, struct field *fields)
         }
         f->seen = true;
     }
+    r->searched = !r->failed;
     return ok;
 }
 
@@ -173,6 +175,7 @@ static void read_optional(struct reader *r, const struct field *fields,
         info->icc_pos = icc->pos;
         info->icc_size = (uint32_t)icc->count;
     }
+    info->no_icc = r->searched && !icc->seen;
 }
 
 bool tiff_info_read(const struct source *src, struct tiff_info *info)

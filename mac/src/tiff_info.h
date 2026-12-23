@@ -25,6 +25,7 @@ struct tiff_info {
     bool predictor, tiled;
     uint64_t icc_pos;
     uint32_t icc_size;
+    bool no_icc;       // there is none, not even a damaged one
 };
 
 // Reads the first directory of a TIFF or BigTIFF, but no pixels. Returns false

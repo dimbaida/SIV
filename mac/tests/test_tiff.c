@@ -150,6 +150,7 @@ static void test_optional(const char *dir)
 
     CHECK(read_info(tiled, tiled_size, &info));
     CHECK(info.predictor && info.tiled && !info.icc_pos && !info.icc_size);
+    CHECK(info.no_icc);
     // Damaged.
     CHECK(read_patched(tiled, tiled_size, 317, TYPE, 99, 2, &info));
     CHECK(!info.predictor && info.tiled);
@@ -162,16 +163,20 @@ static void test_optional(const char *dir)
     CHECK(info.predictor && !info.tiled);
     // Needed for decoding.
     CHECK(!read_patched(tiled, tiled_size, 259, TYPE, 99, 2, &info));
-    CHECK(info.predictor && info.tiled);
+    CHECK(info.predictor && info.tiled && info.no_icc);
+    // The directory isn't complete.
+    CHECK(!read_info(tiled, 60, &info));
+    CHECK(!info.no_icc);
 
     CHECK(read_info(icc, icc_size, &info));
     CHECK(!info.predictor && !info.tiled);
     CHECK(info.icc_size > 128 && info.icc_pos < icc_size &&
           !memcmp(icc + info.icc_pos + 36, "acsp", 4));
+    CHECK(!info.no_icc);
     CHECK(read_patched(icc, icc_size, 34675, COUNTER, UINT32_MAX, 4, &info));
-    CHECK(!info.icc_pos && !info.icc_size);
+    CHECK(!info.icc_pos && !info.icc_size && !info.no_icc);
     CHECK(read_patched(icc, icc_size, 279, TAG, 34675, 2, &info));
-    CHECK(!info.icc_pos && !info.icc_size);
+    CHECK(!info.icc_pos && !info.icc_size && !info.no_icc);
     CHECK(!read_patched(icc, icc_size, 262, TAG, 256, 2, &info));
     CHECK(info.icc_size > 128);
 

@@ -9,7 +9,7 @@
 
 // Of a profile, also before it is unpacked. Real ones have a few MB at most.
 #define MAX_SIZE (16 << 20)
-// Chunks or segments before the pixels, the same as in core/describe.c.
+// Chunks or segments before the pixels. Damaged files could have millions.
 #define MAX_CHUNKS 4096
 
 static bool read_at(const struct source *src, uint64_t pos, void *dst,

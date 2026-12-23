@@ -3,15 +3,13 @@ alpha.psd
   File size     180 bytes
   Resolution    7x5, aspect 7:5 = 1.4
   Pixel format  8 bits per channel, RGB + alpha
-  Color space   not specified, shown as sRGB
-  Gamma         not specified
+  Color space   unknown, shown as sRGB
 anim.gif
   Format        GIF
   File size     113 bytes
   Resolution    4x3, aspect 4:3 = 1.333
   Pixel format  8 bits per channel, RGB
-  Color space   not specified, shown as sRGB
-  Gamma         not specified
+  Color space   unknown, shown as sRGB
   Frames        3, showing the first
 cicp.png
   Format        PNG
@@ -233,15 +231,13 @@ rgb.bmp
   File size     90 bytes
   Resolution    4x3, aspect 4:3 = 1.333
   Pixel format  8 bits per channel, RGB
-  Color space   not specified, shown as sRGB
-  Gamma         not specified
+  Color space   unknown, shown as sRGB
 rgb565.bmp
   Format        BMP
   File size     146 bytes
   Resolution    7x5, aspect 7:5 = 1.4
   Pixel format  8 bits per channel, RGB
-  Color space   not specified, shown as sRGB
-  Gamma         not specified
+  Color space   unknown, shown as sRGB
   Density       72x72 DPI
 s420.jpg
   Format        JPEG

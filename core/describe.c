@@ -411,6 +411,7 @@ static void add_color(struct info *s, const struct system_info *info,
                       const struct png *png, bool may_have_icc)
 {
     const struct icc *icc = &info->icc;
+    const char *shown = info->is_float ? "linear" : "sRGB";
     // The PNG chunks are in order of precedence.
     if (png->cicp[0]) {
         add(s, "Color space", "%s (cICP)", cicp_primaries(png->cicp[0]));
@@ -428,9 +429,10 @@ static void add_color(struct info *s, const struct system_info *info,
     } else if (info->exif_space == 2) {
         add(s, "Color space", "Adobe RGB (EXIF)");
         add(s, "Gamma", "2.2");
+    } else if (info->icc_unsure && may_have_icc && !png->gamma) {
+        add(s, "Color space", "unknown, shown as %s", shown);
     } else {
-        add(s, "Color space", "not specified, shown as %s",
-            info->is_float ? "linear" : "sRGB");
+        add(s, "Color space", "not specified, shown as %s", shown);
         if (!png->gamma)
             add(s, "Gamma", "not specified");
     }

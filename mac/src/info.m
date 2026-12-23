@@ -169,6 +169,8 @@ static bool read_imageio(int f, const struct source *src,
     read_props(CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(
                    source, 0, cf_options)), info);
 
+    // core/ finds out itself if a PNG or JPG has none.
+    info->icc_unsure = true;
     if (!strcmp(info->format, "TIFF")) {
         struct tiff_info tiff;
         // ImageIO has no TIFF properties for a BigTIFF.
@@ -179,6 +181,7 @@ static bool read_imageio(int f, const struct source *src,
         }
         info->predictor = tiff.predictor;
         info->tiled = tiff.tiled;
+        info->icc_unsure = !tiff.no_icc;
     }
     size_t size;
     void *profile = profile_read(src, &size);

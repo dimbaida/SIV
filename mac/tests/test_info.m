@@ -313,6 +313,40 @@ static void test_jfif(const char *dir, const char *temp)
     free(data);
 }
 
+// A profile that is there but can't be read isn't the same as none.
+static void test_damaged_profile(const char *dir, const char *temp)
+{
+    static const struct {
+        const char *name, *find; // the byte at offset from here is changed
+        size_t find_len;
+        int offset;
+    } cases[] = {
+        {"icc_v2.png", "iCCP", 4, 100}, // the checksum in it is wrong
+        {"icc_v2.png", "iCCP", 4, 9},   // unknown compression
+        {"icc_parts.jpg", "ICC_PROFILE", 12, 13}, // the number of parts
+        {"icc.jpg", "acsp", 4, 0},
+        {"icc_table.tif", "acsp", 4, 0},
+        {"icc_table.tif", "\x73\x87\x07", 3, 2}, // the type of the tag
+    };
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/damaged", temp);
+    for (size_t n = 0; n < COUNT(cases); n++) {
+        size_t size;
+        uint8_t *data = read_sample(dir, cases[n].name, &size);
+        uint8_t *p = data ? memmem(data, size, cases[n].find,
+                                   cases[n].find_len) : NULL;
+        if (CHECK(p)) {
+            p[cases[n].offset] ^= 0x40;
+            write_file(path, data, size);
+            NSString *text = info_read(@(path));
+            if (!CHECK(has_line(text, "Color space   unknown, shown as sRGB") &&
+                       ![text containsString:@"Gamma"]))
+                fprintf(stderr, "case %zu:\n%s\n", n, text.UTF8String);
+        }
+        free(data);
+    }
+}
+
 // A PNG with the text chunk "Software". The checksum isn't checked.
 static void test_software(const char *dir, const char *temp)
 {
@@ -417,6 +451,7 @@ int main(int argc, char **argv)
             test_large(dir, temp);
             test_density(dir, temp);
             test_jfif(dir, temp);
+            test_damaged_profile(dir, temp);
             test_software(dir, temp);
         }
     }

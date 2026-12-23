@@ -15,6 +15,7 @@ The second one has only an orientation tag more.
 import os
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -114,6 +115,29 @@ palette = [color(n, n)[:3] for n in range(5)]
 write('palette4.png', png(W, H, 4, 3, pack_bits(rows, 4),
                           chunk(b'PLTE', b''.join(map(bytes, palette)))))
 expect('palette4.png', 'B', [[palette[v] for v in row] for row in rows])
+
+# Transparent everywhere. ImageIO returns black for these, but the colors have
+# to be shown. The last color of the palette is opaque, but not used.
+add_png('clear_rgba.png', 'B', 6, [[px[:3] + (0,) for px in row]
+                                   for row in u8])
+# All chunks are complete, but most pixels are missing.
+data = zlib.compress(b''.join(b'\0' + bytes([9, 8, 7, 0] * W)
+                              for _ in range(H)), 0)
+write('clear_damaged.png', b'\x89PNG\r\n\x1a\n' +
+      chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 6, 0, 0, 0)) +
+      chunk(b'IDAT', data[:40]) + chunk(b'IEND', b''))
+expected['clear_damaged.png'] = ('error: damaged, or not a supported kind of '
+                                 'image')
+rows = grid(W, H, lambda x, y: (x + y * 3) % 4)
+write('clear_palette.png', png(W, H, 4, 3, pack_bits(rows, 4),
+                               chunk(b'PLTE', b''.join(map(bytes, palette))) +
+                               chunk(b'tRNS', bytes(4))))
+expect('clear_palette.png', 'B',
+       [[palette[v] + (0,) for v in row] for row in rows])
+rows = [[clear] * W] * H
+add_png('clear_trns.png', 'B', 2, rows,
+        chunk(b'tRNS', struct.pack('>3H', *clear)))
+expect('clear_trns.png', 'B', [[px + (0,) for px in row] for row in rows])
 
 
 # TIFF.

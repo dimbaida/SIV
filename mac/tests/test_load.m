@@ -61,8 +61,9 @@ static void test_converted(const char *dir)
         return;
     for (struct dirent *entry; (entry = readdir(d));) {
         const char *name = entry->d_name;
-        // The one that can't be opened, see expected.txt.
-        if (name[0] == '.' || !strcmp(name, "u10.tif"))
+        // Two can't be opened, see expected.txt.
+        if (name[0] == '.' || !strcmp(name, "u10.tif") ||
+            !strcmp(name, "clear_damaged.png"))
             continue;
         bool want = !strcmp(name, "cmyk.tif") || !strcmp(name, "lab.tif");
         bool converted = !want;

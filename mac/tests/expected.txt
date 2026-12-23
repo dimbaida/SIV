@@ -1,4 +1,8 @@
 anim.gif 7x5 u8 3eddcc67fbd4f85a
+clear_damaged.png error: damaged, or not a supported kind of image
+clear_palette.png 7x5 u8 d60d28651825dcdc
+clear_rgba.png 7x5 u8 0884d50ef75c6daf
+clear_trns.png 7x5 u8 ec2134ca256ae693
 f16.tif 7x5 f16 b003d69afd4604c6
 f32_premul.tif 7x5 f32 e519f7acbc2c06dd
 f32a.tif 7x5 f32 e519f7acbc2c06dd

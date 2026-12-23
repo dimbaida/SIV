@@ -2,8 +2,19 @@
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_NO_STDIO
+#define STBI_NO_FAILURE_STRINGS
+#define STBI_ONLY_PNG
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Weverything"
+#include "stb_image.h"
+#pragma clang diagnostic pop
 
 #include "decode_imageio.h"
 
@@ -24,11 +35,16 @@ static struct image *fail(const char *reason, char *err, size_t err_len)
     return NULL;
 }
 
+static bool is_png(const uint8_t *data, size_t size)
+{
+    return size >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8);
+}
+
 // ImageIO invents the missing pixels without telling. So check that all chunks
 // up to the last one are there, but not what is in them.
 static bool png_is_cut_off(const uint8_t *data, size_t size)
 {
-    if (size < 8 || memcmp(data, "\x89PNG\r\n\x1a\n", 8))
+    if (!is_png(data, size))
         return false;
     for (size_t pos = 8; size - pos >= 12;) {
         const uint8_t *p = data + pos;
@@ -191,6 +207,32 @@ static struct image *copy_palette(const struct layout *lay, const uint8_t *src,
     return img;
 }
 
+static bool all_zero(const struct image *img)
+{
+    const uint8_t *p = img->pixels;
+    size_t size = (size_t)img->w * img->h * image_pixel_size(img);
+    for (size_t n = 0; n < size; n++) {
+        if (p[n])
+            return false;
+    }
+    return true;
+}
+
+// Replaces the pixels of img with those that stb_image reads.
+static bool reload_png(struct image *img, NSData *file)
+{
+    int w, h, channels;
+    if (file.length > INT_MAX)
+        return false;
+    stbi_uc *pixels = stbi_load_from_memory(file.bytes, (int)file.length, &w,
+                                            &h, &channels, 4);
+    bool ok = pixels && w == img->w && h == img->h;
+    if (ok)
+        memcpy(img->pixels, pixels, (size_t)w * h * 4);
+    stbi_image_free(pixels);
+    return ok;
+}
+
 // Converts CMYK, Lab and others to sRGB. data are the bytes of src.
 static struct image *convert(CGImageRef src, NSData *data, char *err,
                              size_t err_len)
@@ -287,9 +329,10 @@ static struct image *decode(NSData *file, bool *converted, char *err,
                           err_len))
         return NULL;
     // Not drawn, because that applies color profiles and multiplies by alpha.
-    // Known to be wrong already in these bytes, on macOS 26: if every pixel of
-    // an image with 8 bits is transparent, a PNG becomes black and the alpha
-    // of a TIFF 255. The white of a BMP with 5 bits per channel is 248.
+    // Known to be wrong already in these bytes, on macOS 26: if a TIFF with 8
+    // bits has straight alpha that is 0 everywhere, it becomes 255. Nothing
+    // tells it from a TIFF where it is 255. The white of a BMP with 5 bits per
+    // channel is 248, and signed values of a TIFF are read as unsigned.
     NSData *data = CFBridgingRelease(CGDataProviderCopyData(
         CGImageGetDataProvider(src)));
     if (!data)
@@ -323,6 +366,14 @@ static struct image *decode(NSData *file, bool *converted, char *err,
         if (!img)
             return NULL;
         *converted = true;
+    }
+
+    // If all pixels of a PNG with 8 bits are transparent, ImageIO returns black
+    // instead of their colors.
+    if (img->depth == DEPTH_U8 && is_png(file.bytes, file.length) &&
+        all_zero(img) && !reload_png(img, file)) {
+        image_free(img);
+        return fail(damaged, err, err_len);
     }
 
     int orientation = [props[(id)kCGImagePropertyOrientation] intValue];

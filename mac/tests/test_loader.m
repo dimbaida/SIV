@@ -1,4 +1,5 @@
-// Tests listing a folder and loading in the background.
+// Tests listing a folder, loading in the background, and counting a histogram
+// on several threads.
 //
 //   test_loader mac/tests/samples TEMP
 //       TEMP is an empty folder for files.
@@ -16,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "histogram_run.h"
 #include "loader.h"
 #include "playlist.h"
 
@@ -702,6 +704,42 @@ static void test_memory(void)
     finish(loader);
 }
 
+// The same as on a single thread, for an image with 100 bands or more.
+static void test_histogram(void)
+{
+    static const enum image_depth depths[] = {
+        DEPTH_U8, DEPTH_U16, DEPTH_F16, DEPTH_F32,
+    };
+    for (int n = 0; n < 4; n++) {
+        struct image *img = image_alloc(301, 6500, depths[n]);
+        if (!img)
+            abort();
+        // Any bits are a value, also NaN and infinity.
+        uint32_t *bits = img->pixels, v = 1;
+        size_t size = (size_t)img->w * img->h * image_pixel_size(img);
+        for (size_t i = 0; i < size / 4; i++) {
+            v = v * 1664525 + 1013904223;
+            bits[i] = v ^ v >> 16;
+        }
+        CHECK(hist_bands(img) >= 100);
+
+        struct hist_part *part = hist_part_create(img);
+        if (!part)
+            abort();
+        for (int band = 0; band < hist_bands(img); band++)
+            hist_part_count(part, img, band);
+        static struct histogram want, hist;
+        hist_part_finish(part, img, &want);
+        hist_part_free(part);
+        for (int i = 0; i < 5; i++) {
+            memset(&hist, 0, sizeof(hist));
+            CHECK(histogram_compute(&hist, img));
+            CHECK(!memcmp(&hist, &want, sizeof(hist)));
+        }
+        image_free(img);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3) {
@@ -731,6 +769,7 @@ int main(int argc, char **argv)
         test_errors(argv[1]);
         test_upload_limit();
         test_memory();
+        test_histogram();
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

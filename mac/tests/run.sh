@@ -42,6 +42,7 @@ test_threads()
         -Ithird_party/tinyexr/include -o $dir/test_loader core/*.c \
         mac/src/tiff_info.c \
         mac/src/{playlist,loader,image_load,decode_imageio}.m \
+        mac/src/histogram_run.m \
         mac/tests/test_loader.m $dir/exr.a -framework Foundation \
         -framework CoreGraphics -framework ImageIO -lz
     $dir/test_loader mac/tests/samples "$TEMP/thread"
@@ -104,7 +105,8 @@ SAMPLES=mac/tests/samples
 compare wic tests/golden/wic.txt images tests/samples/wic_*
 compare wic_histogram tests/golden/wic_histogram.txt histogram \
     tests/samples/wic_*
-# The same files as in tests/run.sh, but counted on several threads.
+# The same files as in tests/run.sh, but counted by the code of the app. They
+# are too small for many threads, so test_loader also has a larger image.
 compare histogram tests/golden/histogram.txt histogram \
     $(ls tests/samples/* | grep -v -e /wic_ -e /exr_yc)
 # How these are converted or decoded can differ, so test_load checks them.
@@ -137,7 +139,7 @@ for name in $NAMES; do
     echo "$name: $(grep -c : "$log") passed"
 done
 
-echo "Testing the list and the loader..."
+echo "Testing the list, the loader and counting on several threads..."
 wait $LOADER || {
     cat $OUT/loader.txt
     exit 1

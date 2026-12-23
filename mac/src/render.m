@@ -51,9 +51,9 @@ static const MTLPixelFormat formats[] = {
     _info = [[SivText alloc] initWithDevice:device font:@"Menlo" size:12
                                       first:0xc8c8c8 rest:0xc8c8c8];
     _values = [[SivText alloc] initWithDevice:device font:@"Menlo" size:13
-                                        first:0xffffff rest:0xffffff];
+                                        first:0xffffff rest:0xc8c8c8];
     _counts = [[SivText alloc] initWithDevice:device font:@"Menlo" size:12
-                                        first:0xffffff rest:0xffffff];
+                                        first:0xffffff rest:0xc8c8c8];
 
     // Otherwise, the result for NaN is undefined. It should be black.
     MTLCompileOptions *options = [[MTLCompileOptions alloc] init];

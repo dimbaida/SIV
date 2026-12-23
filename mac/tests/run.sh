@@ -67,8 +67,9 @@ clang $CFLAGS $SANITIZE $WARN $INCLUDE -Dtest_load=core_test_load \
 SHARED="load_mac.o load_core.o"
 for source in $ROOT/core/*.c $ROOT/mac/src/*.[cm]; do
     name=${source##*/}
-    # The tests have a main() of their own.
-    [ "$name" != main.m ] || continue
+    # The tests have a main() of their own, and cursor.m needs the window
+    # system, which they don't link.
+    [ "$name" != main.m ] && [ "$name" != cursor.m ] || continue
     SHARED="$SHARED ${name%.*}.o"
 done
 for name in dump test_info test_load test_loader test_render test_tiff; do

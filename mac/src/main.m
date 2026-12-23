@@ -7,8 +7,12 @@
 #include <stdbool.h>
 #include <unistd.h>
 
+#include "cursor.h"
+#include "histogram_run.h"
 #include "image.h"
+#include "info.h"
 #include "loader.h"
+#include "panel.h"
 #include "playlist.h"
 #include "render.h"
 #include "view.h"
@@ -36,9 +40,21 @@ static struct {
     int win_w, win_h;
     int channel; // 0: RGB, 1-4: only R, G, B or A
 
+    bool show_hist;
+    bool hist_valid; // hist is for the shown image
+    struct histogram hist;
+
+    bool show_info;
+    NSString *info_path; // which file info is about
+    NSString *info;
+
+    bool magnifier;
     bool panning;
     bool zooming; // Cmd was held during the current scroll gesture
+    bool in_menu;
+    bool mouse_inside; // and the window is the key window
     NSPoint mouse;
+    NSCursor *cross, *no_cursor;
 } s;
 
 // Filled on another thread, so wait for ready first.
@@ -115,6 +131,7 @@ static void set_shown(NSString *path, SivLoaded *res, id<MTLTexture> tex)
 {
     s.shown_path = res ? path : nil;
     s.shown = res;
+    s.hist_valid = false;
     [s.render setImage:tex linear:res && image_is_float(res.img)];
 }
 
@@ -166,6 +183,7 @@ static void open_path(NSString *path) // absolute
         return;
     // Forget everything, because files could have changed on disk.
     set_shown(nil, nil, nil);
+    s.info_path = nil;
     [s.loader want:@[]];
     // Listing the folder can take longer than loading.
     [s.loader want:@[path]];
@@ -193,6 +211,57 @@ static void set_channel(int channel)
     redraw();
 }
 
+static bool magnifier_visible(void)
+{
+    return s.magnifier && s.shown && s.mouse_inside && !s.panning;
+}
+
+// The magnifier comes with its own cursor.
+static void update_cursor(void)
+{
+    NSCursor *current = NSCursor.currentCursor;
+    if (s.mouse_inside) {
+        [magnifier_visible() ? s.no_cursor : s.cross set];
+    } else if (current == s.cross || current == s.no_cursor) {
+        // Otherwise it's already that of whatever the mouse is over now.
+        [NSCursor.arrowCursor set];
+    }
+}
+
+static NSPoint to_pixels(NSPoint p) // from a position in the window
+{
+    p = [s.view convertPoint:p fromView:nil];
+    double scale = s.layer.contentsScale;
+    return NSMakePoint(p.x * scale, p.y * scale);
+}
+
+static NSPoint mouse_pos(NSEvent *event)
+{
+    return to_pixels(event.locationInWindow);
+}
+
+// over_window is false if something else is in front there.
+static void set_mouse(NSPoint p, bool over_window)
+{
+    bool was_visible = magnifier_visible();
+    s.mouse = p;
+    s.mouse_inside = over_window && s.window.isKeyWindow && !s.in_menu &&
+                     p.x >= 0 && p.y >= 0 && p.x < s.win_w && p.y < s.win_h;
+    if (was_visible || magnifier_visible())
+        redraw();
+    update_cursor();
+}
+
+// For when something else than the mouse has moved, because then macOS sends
+// nothing.
+static void find_mouse(void)
+{
+    NSInteger front = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation
+                        belowWindowWithWindowNumber:0];
+    set_mouse(to_pixels(s.window.mouseLocationOutsideOfEventStream),
+              front == s.window.windowNumber);
+}
+
 // By position on the keyboard, whatever the layout.
 static void on_key(int key, bool repeated)
 {
@@ -212,6 +281,25 @@ static void on_key(int key, bool repeated)
         break;
     case kVK_ANSI_4: case kVK_ANSI_Keypad4:
         set_channel(4);
+        break;
+    case kVK_ANSI_I:
+        if (!repeated) {
+            s.magnifier = !s.magnifier;
+            find_mouse();
+            redraw();
+        }
+        break;
+    case kVK_ANSI_H:
+        if (!repeated) {
+            s.show_hist = !s.show_hist;
+            redraw();
+        }
+        break;
+    case kVK_ANSI_O:
+        if (!repeated) {
+            s.show_info = !s.show_info;
+            redraw();
+        }
         break;
     case kVK_ANSI_F:
         fit_image(FIT_WINDOW);
@@ -235,13 +323,6 @@ static void on_key(int key, bool repeated)
         go(1, repeated);
         break;
     }
-}
-
-static NSPoint mouse_pos(NSEvent *event)
-{
-    NSPoint p = [s.view convertPoint:event.locationInWindow fromView:nil];
-    double scale = s.layer.contentsScale;
-    return NSMakePoint(p.x * scale, p.y * scale);
 }
 
 static void on_scroll(NSEvent *event)
@@ -304,10 +385,27 @@ static NSString *format_label(void)
                      s.pos.zoom * 100, pos, count];
 }
 
+// Both are only computed when needed, so they cost nothing while hidden.
+static void update_panels(void)
+{
+    if (s.show_hist && s.shown && !s.hist_valid) {
+        s.hist_valid = histogram_compute(&s.hist, s.shown.img);
+        if (s.hist_valid)
+            [s.render setHistogram:&s.hist];
+    }
+    NSString *path = [s.list peek:0];
+    if (s.show_info && path && ![s.info_path isEqualToString:path]) {
+        s.info = info_read(path);
+        s.info_path = path;
+    }
+}
+
 static void paint(void)
 {
     if (!s.render || !s.win_w || !s.win_h)
         return;
+    update_panels();
+    update_cursor();
     // This also works while the window is covered or minimized.
     id<CAMetalDrawable> drawable = [s.layer nextDrawable];
     if (!drawable) {
@@ -322,8 +420,22 @@ static void paint(void)
         .zoom = s.pos.zoom,
         .channel = s.channel,
         .label = format_label(),
+        .info = s.show_info && s.info_path ? s.info : nil,
     };
     view_origin(&s.pos, &f.x, &f.y);
+    char text[512];
+    if (s.show_hist && s.shown && s.hist_valid) {
+        histogram_text(text, sizeof(text), s.shown.img, &s.hist);
+        f.histogram = @(text);
+    }
+    if (magnifier_visible()) {
+        // The window pixel that the mouse is in.
+        f.cx = (int)floor(s.mouse.x);
+        f.cy = (int)floor(s.mouse.y);
+        view_pixel(&s.pos, f.cx, f.cy, &f.px, &f.py);
+        magnifier_text(text, sizeof(text), s.shown.img, f.px, f.py);
+        f.values = @(text);
+    }
     id<MTLCommandBuffer> commands = [s.queue commandBuffer];
     [s.render draw:&f to:drawable.texture in:commands];
     [commands commit];
@@ -366,6 +478,13 @@ static void resize(void)
         // Never stretched, even if a frame comes late.
         self.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
         [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+        [self addTrackingArea:[[NSTrackingArea alloc]
+            initWithRect:NSZeroRect
+                 options:NSTrackingMouseEnteredAndExited |
+                         NSTrackingMouseMoved | NSTrackingCursorUpdate |
+                         NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+                   owner:self
+                userInfo:nil]];
     }
     return self;
 }
@@ -410,8 +529,10 @@ static void resize(void)
 - (void)viewDidChangeBackingProperties
 {
     [super viewDidChangeBackingProperties];
-    if (self.window)
+    if (self.window) {
         resize();
+        find_mouse();
+    }
 }
 
 - (void)keyDown:(NSEvent *)event
@@ -435,28 +556,67 @@ static void resize(void)
         set_zoom(s.pos.zoom * (1 + event.magnification), p.x, p.y);
 }
 
+- (void)mouseEntered:(NSEvent *)event
+{
+    set_mouse(mouse_pos(event), true);
+}
+
+- (void)mouseExited:(NSEvent *)event
+{
+    set_mouse(mouse_pos(event), false);
+}
+
+- (void)mouseMoved:(NSEvent *)event
+{
+    set_mouse(mouse_pos(event), true);
+}
+
+// Not passed on, because that sets the arrow.
+- (void)cursorUpdate:(NSEvent *)event
+{
+    set_mouse(mouse_pos(event), true);
+}
+
+// While a button is held, these come instead of mouseMoved:, also when the
+// mouse is outside of the window.
+static void on_drag(NSEvent *event)
+{
+    NSPoint p = mouse_pos(event);
+    if (s.panning)
+        pan(p.x - s.mouse.x, p.y - s.mouse.y);
+    set_mouse(p, true);
+}
+
+- (void)mouseDragged:(NSEvent *)event
+{
+    on_drag(event);
+}
+
+- (void)rightMouseDragged:(NSEvent *)event
+{
+    on_drag(event);
+}
+
+- (void)otherMouseDragged:(NSEvent *)event
+{
+    on_drag(event);
+}
+
 - (void)otherMouseDown:(NSEvent *)event
 {
     if (event.buttonNumber != 2)
         return;
     s.panning = true;
-    s.mouse = mouse_pos(event);
-}
-
-// Also comes when the cursor is outside of the window.
-- (void)otherMouseDragged:(NSEvent *)event
-{
-    if (event.buttonNumber != 2 || !s.panning)
-        return;
-    NSPoint p = mouse_pos(event);
-    pan(p.x - s.mouse.x, p.y - s.mouse.y);
-    s.mouse = p;
+    set_mouse(mouse_pos(event), true);
+    redraw();
 }
 
 - (void)otherMouseUp:(NSEvent *)event
 {
-    if (event.buttonNumber == 2)
-        s.panning = false;
+    if (event.buttonNumber != 2)
+        return;
+    s.panning = false;
+    find_mouse();
 }
 
 static NSURL *dropped_file(id<NSDraggingInfo> info)
@@ -542,6 +702,31 @@ static void create_menu(void)
         NSEventModifierFlagCommand | NSEventModifierFlagControl;
 }
 
+- (void)mouseLost:(NSNotification *)notification
+{
+    (void)notification;
+    set_mouse(s.mouse, false);
+}
+
+- (void)windowChanged:(NSNotification *)notification
+{
+    (void)notification;
+    find_mouse();
+}
+
+- (void)menuOpened:(NSNotification *)notification
+{
+    s.in_menu = true;
+    [self mouseLost:notification];
+}
+
+- (void)menuClosed:(NSNotification *)notification
+{
+    (void)notification;
+    s.in_menu = false;
+    find_mouse();
+}
+
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
 {
     (void)notification;
@@ -568,6 +753,34 @@ static void create_menu(void)
     s.window.contentView = s.view;
     [s.window makeFirstResponder:s.view];
     [s.window center];
+
+    s.cross = cursor_create();
+    s.no_cursor = cursor_create_empty();
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[
+             NSWindowDidBecomeKeyNotification, NSWindowDidMoveNotification,
+             NSWindowDidResizeNotification,
+             NSWindowDidEnterFullScreenNotification,
+             NSWindowDidExitFullScreenNotification,
+         ]) {
+        [center addObserver:self
+                   selector:@selector(windowChanged:)
+                       name:name
+                     object:s.window];
+    }
+    [center addObserver:self
+               selector:@selector(mouseLost:)
+                   name:NSWindowDidResignKeyNotification
+                 object:s.window];
+    // Without this, the cursor would be empty over an open menu.
+    [center addObserver:self
+               selector:@selector(menuOpened:)
+                   name:NSMenuDidBeginTrackingNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(menuClosed:)
+                   name:NSMenuDidEndTrackingNotification
+                 object:nil];
 }
 
 // Comes before applicationDidFinishLaunching: if the app was started for it.

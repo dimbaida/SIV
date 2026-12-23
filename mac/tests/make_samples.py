@@ -109,6 +109,22 @@ add_png('rgb8_trns.png', 'B', 2, rows,
 expect('rgb8_trns.png', 'B',
        [[px + (0 if px == clear else 255,) for px in row] for row in rows])
 
+# One byte differs from what the checksum is for. ImageIO shows wrong pixels
+# without an error.
+def damage(data, tag):
+    pos = data.index(tag) + 4 + int.from_bytes(
+        data[data.index(tag) - 4:data.index(tag)], 'big') // 2
+    return data[:pos] + bytes([data[pos] ^ 0x10]) + data[pos + 1:]
+
+
+text = chunk(b'tEXt', b'Comment\0This is only a comment.')
+data = png(W, H, 8, 2, pack('B', pick(u8, 0, 1, 2)), text)
+write('crc_pixels.png', damage(data, b'IDAT'))
+expected['crc_pixels.png'] = 'error: the file is damaged'
+# This has nothing to do with the pixels.
+write('crc_text.png', damage(data, b'tEXt'))
+expect('crc_text.png', 'B', pick(u8, 0, 1, 2))
+
 # ImageIO returns the numbers and the palette for this one, not colors.
 rows = grid(W, H, lambda x, y: (x + y * 3) % 5)
 palette = [color(n, n)[:3] for n in range(5)]
@@ -267,17 +283,45 @@ write('lab.tif', tiff(W, H, 8, 1, b''.join(pack('B', pick(u8, 0, 1, 2))),
 
 # BMP. Stores BGR, the last row first. Unused bytes aren't 0.
 
-def bmp(bits, rows):
+def bmp(bits, rows, masks=()):
+    """masks: which bits are red, green and blue."""
     data = b''.join(row + b'\xee' * (-len(row) % 4) for row in rows[::-1])
-    return (struct.pack('<2sIHHI', b'BM', 54 + len(data), 0, 0, 54) +
-            struct.pack('<IiiHHIIiiII', 40, W, H, 1, bits, 0, len(data),
-                        2835, 2835, 0, 0) + data)
+    start = 54 + 4 * len(masks)
+    return (struct.pack('<2sIHHI', b'BM', start + len(data), 0, 0, start) +
+            struct.pack('<IiiHHIIiiII', 40, W, H, 1, bits, 3 if masks else 0,
+                        len(data), 2835, 2835, 0, 0) +
+            struct.pack('<%dI' % len(masks), *masks) + data)
 
 
 write('rgb.bmp', bmp(24, pack('B', pick(u8, 2, 1, 0))))
 write('rgbx.bmp', bmp(32, pack('B', pick(u8, 2, 1, 0, 3))))
 for name in ('rgb.bmp', 'rgbx.bmp'):
     expect(name, 'B', pick(u8, 0, 1, 2))
+
+# ImageIO reduces 10 bits to 8, and is wrong by up to 22 with these masks for 5.
+# It is right with 6 for green.
+for name, kind, sizes in (('rgb10.bmp', 'I', (10, 10, 10)),
+                          ('rgb555.bmp', 'H', (5, 5, 5)),
+                          ('rgb565.bmp', 'H', (5, 6, 5))):
+    shifts = (sizes[1] + sizes[2], sizes[2], 0)
+    most = [2 ** size - 1 for size in sizes]
+    rows = [[tuple(v % (m + 1) for v, m in zip(px, most)) for px in row]
+            for row in u16]
+    packed = [[(sum(v << s for v, s in zip(px, shifts)),) for px in row]
+              for row in rows]
+    write(name, bmp(8 * struct.calcsize(kind), pack(kind, packed, '<'),
+                    [m << s for m, s in zip(most, shifts)]))
+    expected[name] = ("error: macOS can't read BMPs with these color masks "
+                      "correctly")
+expect('rgb565.bmp', 'B', [[tuple((v * 510 + m) // (2 * m)
+                                  for v, m in zip(px, most)) for px in row]
+                           for row in rows])
+
+
+# PSD. ImageIO opens it, but multiplies the colors by alpha.
+write('alpha.psd', struct.pack('>4sH6xHIIHH', b'8BPS', 1, 4, H, W, 8, 3) +
+      bytes(4 * 3 + 2) + planar(u8))
+expected['alpha.psd'] = 'error: not a supported image'
 
 
 # GIF. No transparent pixels, because ImageIO returns black for them.

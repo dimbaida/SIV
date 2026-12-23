@@ -1,8 +1,11 @@
+alpha.psd error: not a supported image
 anim.gif 7x5 u8 3eddcc67fbd4f85a
 clear_damaged.png error: damaged, or not a supported kind of image
 clear_palette.png 7x5 u8 d60d28651825dcdc
 clear_rgba.png 7x5 u8 0884d50ef75c6daf
 clear_trns.png 7x5 u8 ec2134ca256ae693
+crc_pixels.png error: the file is damaged
+crc_text.png 7x5 u8 3eddcc67fbd4f85a
 extra2_alpha.tif 7x5 u8 57e9d05405a3cf60
 extra2_cmyk.tif error: the TIFF has extra channels that macOS can't read correctly
 extra2_f16.tif error: the TIFF has extra channels that macOS can't read correctly
@@ -35,7 +38,10 @@ planar_rgb.tif 7x5 u8 3eddcc67fbd4f85a
 planar_rgba.tif error: alpha stored separately from the colors isn't supported
 rgb.bmp 7x5 u8 3eddcc67fbd4f85a
 rgb.gif 7x5 u8 3eddcc67fbd4f85a
+rgb10.bmp error: macOS can't read BMPs with these color masks correctly
 rgb16.png 7x5 u16 8b81ada56ed51e6b
+rgb555.bmp error: macOS can't read BMPs with these color masks correctly
+rgb565.bmp 7x5 u8 2bac54725281391f
 rgb8.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_gamma.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_trns.png 7x5 u8 edfb69e6c729a65a

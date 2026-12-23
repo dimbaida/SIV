@@ -27,7 +27,7 @@ build_exr $DIR -g0
 )
 clang $CFLAGS -Wl,-dead_strip -o $APP/Contents/MacOS/siv $DIR/obj/*.o \
     $DIR/exr.a -framework Cocoa -framework CoreText -framework ImageIO \
-    -framework Metal -framework QuartzCore
+    -framework Metal -framework QuartzCore -lz
 
 # Without extended attributes, because they can't be signed.
 cp -X mac/Info.plist $APP/Contents/

@@ -43,7 +43,7 @@ test_threads()
         mac/src/tiff_info.c \
         mac/src/{playlist,loader,image_load,decode_imageio}.m \
         mac/tests/test_loader.m $dir/exr.a -framework Foundation \
-        -framework CoreGraphics -framework ImageIO
+        -framework CoreGraphics -framework ImageIO -lz
     $dir/test_loader mac/tests/samples "$TEMP/thread"
 }
 test_threads >$OUT/thread.txt 2>&1 &
@@ -72,7 +72,7 @@ done
 for name in dump test_load test_loader test_render test_tiff; do
     clang $CFLAGS $SANITIZE -o $name $name.o $SHARED ../exr.a \
         -framework Foundation -framework CoreGraphics -framework ImageIO \
-        -framework Metal -framework CoreText
+        -framework Metal -framework CoreText -lz
 done
 cd $ROOT
 

@@ -3,7 +3,8 @@
 //   test_load mac/tests/samples tests/samples TEMP
 //       everything except damaged files. TEMP is a folder for files.
 //   test_load mac/tests/samples rgb8.png
-//       this sample cut off after each length
+//       this sample cut off after each length, and a PNG also with each byte
+//       changed
 //
 // Ends with the line "passed". With damaged files, the last line shows which
 // one it was if it crashes.
@@ -229,6 +230,24 @@ done:
     image_free(want);
 }
 
+// ImageIO can read these, but with other values than core/.
+static void test_wrong_extension(const char *dir, const char *temp)
+{
+    static const char *const names[] = {"exr_zip.exr", "hdr_rgbe.hdr"};
+    for (size_t n = 0; n < COUNT(names); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/%s", dir, names[n]);
+        void *data = test_read_file(path, &size);
+        if (!CHECK(data))
+            continue;
+        snprintf(path, sizeof(path), "%s/%s.png", temp, names[n]);
+        write_file(path, data, size);
+        check_error(path, "not a supported image");
+        free(data);
+    }
+}
+
 // The same as when core/ is called directly, which has tests of its own.
 static void test_core_formats(const char *dir)
 {
@@ -301,16 +320,52 @@ static void test_cut_off(const char *dir, const char *name)
     free(data);
 }
 
+// A changed byte is noticed, or it has nothing to do with the pixels. Except for
+// the name of a tRNS chunk: without it, all other chunks are still right.
+static void test_damaged_png(const char *dir, const char *name)
+{
+    char path[1024], err[256] = "";
+    const char *note;
+    size_t size;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    char *data = test_read_file(path, &size);
+    if (!CHECK(data))
+        return;
+    struct image *want = decode_imageio(data, size, &note, err, sizeof(err));
+    const char *trns = memmem(data, size, "tRNS", 4);
+    int errors = 0;
+    for (size_t n = 0; n < size; n++) {
+        if (trns && data + n >= trns && data + n < trns + 4)
+            continue;
+        printf("changed at %zu:", n);
+        fflush(stdout);
+        data[n] ^= 1;
+        struct image *img = decode_imageio(data, size, &note, err,
+                                           sizeof(err));
+        data[n] ^= 1;
+        printf(" %s\n", img ? "same pixels" : err);
+        errors += !img;
+        CHECK(!img || same_pixels(img, want));
+        image_free(img);
+    }
+    CHECK(errors > 60);
+    image_free(want);
+    free(data);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3) {
         test_cut_off(argv[1], argv[2]);
+        if (strstr(argv[2], ".png"))
+            test_damaged_png(argv[1], argv[2]);
     } else if (argc == 4) {
         test_notes(argv[1]);
         test_jpg(argv[1]);
         test_errors(argv[3]);
         test_too_large();
         test_unusual_files(argv[1], argv[3]);
+        test_wrong_extension(argv[2], argv[3]);
         test_core_formats(argv[2]);
     } else {
         fprintf(stderr, "usage: test_load SAMPLES NAME\n"

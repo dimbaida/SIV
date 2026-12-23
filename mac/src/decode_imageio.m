@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <zlib.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
@@ -41,22 +42,74 @@ static bool is_png(const uint8_t *data, size_t size)
     return size >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8);
 }
 
-// ImageIO invents the missing pixels without telling. So check that all chunks
-// up to the last one are there, but not what is in them.
-static bool png_is_cut_off(const uint8_t *data, size_t size)
+static uint32_t get_be32(const uint8_t *p)
 {
+    return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+}
+
+static uint32_t get_le32(const uint8_t *p)
+{
+    return (uint32_t)p[3] << 24 | p[2] << 16 | p[1] << 8 | p[0];
+}
+
+// ImageIO invents missing and damaged pixels without telling. So check that all
+// chunks up to the last one are there, and the checksums of those that matter
+// for the pixels. Too few pixels with a right checksum aren't noticed. Returns
+// NULL if nothing is wrong, or if it isn't a PNG.
+static const char *png_problem(const uint8_t *data, size_t size)
+{
+    static const char cut_off[] = "the file is cut off";
     if (!is_png(data, size))
-        return false;
+        return NULL;
     for (size_t pos = 8; size - pos >= 12;) {
         const uint8_t *p = data + pos;
-        size_t len = (size_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+        size_t len = get_be32(p);
         if (len > size - pos - 12)
-            return true;
+            return cut_off;
+        // An upper case letter means that the chunk is needed for the pixels.
+        // tRNS is the only other one that changes them.
+        bool matters = !(p[4] & 0x20) || !memcmp(p + 4, "tRNS", 4);
+        if (matters && crc32_z(0, p + 4, len + 4) != get_be32(p + 8 + len))
+            return "the file is damaged";
         if (!memcmp(p + 4, "IEND", 4))
-            return false;
+            return NULL;
         pos += len + 12;
     }
-    return true;
+    return cut_off;
+}
+
+static bool is_byte_mask(uint32_t mask)
+{
+    return mask && mask / (mask & -mask) == 0xff;
+}
+
+// A BMP can have a mask for the bits of each channel. ImageIO reduces more than
+// 8 bits to 8, and is wrong by up to 126 for most masks with fewer bits. Only
+// these are right. Returns NULL also if there are no masks.
+static const char *bmp_problem(const uint8_t *data, size_t size)
+{
+    static const char unknown[] =
+        "macOS can't read BMPs with these color masks correctly";
+    // The oldest header has 12 bytes, and nothing about masks.
+    uint32_t header = size < 54 ? 0 : get_le32(data + 14);
+    if (header < 40 || get_le32(data + 30) != 3)
+        return NULL;
+    // The masks are in the same place for all of these headers, but the older
+    // ones have none for alpha.
+    uint32_t bits = data[28] | data[29] << 8;
+    if (size < 70 || (header != 40 && header != 52 && header != 56 &&
+                      header != 108 && header != 124))
+        return unknown;
+    uint32_t r = get_le32(data + 54), g = get_le32(data + 58);
+    uint32_t b = get_le32(data + 62);
+    uint32_t a = header >= 56 ? get_le32(data + 66) : 0;
+    if (bits == 32) {
+        return is_byte_mask(r) && is_byte_mask(g) && is_byte_mask(b) &&
+               (!a || is_byte_mask(a)) ? NULL : unknown;
+    }
+    bool right = (r == 0xf800 && g == 0x7e0 && b == 0x1f) ||
+                 (r == 0xf00 && g == 0xf0 && b == 0xf);
+    return bits == 16 && right && !a ? NULL : unknown;
 }
 
 // Returns false for anything that wasn't seen from ImageIO, instead of guessing
@@ -387,6 +440,18 @@ static struct image *convert(CGImageRef src, NSData *data, char *err,
     return img;
 }
 
+// ImageIO knows more formats, but wasn't tested with them. For some it is known
+// to change the values, such as PSD, or EXR with another extension.
+static bool is_supported(CGImageSourceRef source)
+{
+    NSArray<NSString *> *types = @[
+        @"public.png", @"public.jpeg", @"public.tiff", @"com.compuserve.gif",
+        @"com.microsoft.bmp",
+    ];
+    NSString *type = (__bridge NSString *)CGImageSourceGetType(source);
+    return type && [types containsObject:type];
+}
+
 static struct image *decode(NSData *file, const char **note, char *err,
                             size_t err_len)
 {
@@ -400,7 +465,7 @@ static struct image *decode(NSData *file, const char **note, char *err,
     id holder = CFBridgingRelease(CGImageSourceCreateWithData(
         (__bridge CFDataRef)file, cf_options));
     CGImageSourceRef source = (__bridge CGImageSourceRef)holder;
-    if (!source || !CGImageSourceGetType(source))
+    if (!source || !is_supported(source))
         return fail("not a supported image", err, err_len);
 
     static const char damaged[] = "damaged, or not a supported kind of image";
@@ -433,7 +498,8 @@ static struct image *decode(NSData *file, const char **note, char *err,
     // Known to be wrong already in these bytes, on macOS 26: if a TIFF with 8
     // bits has straight alpha that is 0 everywhere, it becomes 255. Nothing
     // tells it from a TIFF where it is 255, except its pixels. The white of a
-    // BMP with 5 bits per channel is 248.
+    // BMP with 5 bits per channel is 248. Transparent pixels of a GIF are 0,
+    // whatever their color in the palette is.
     NSData *data = CFBridgingRelease(CGDataProviderCopyData(
         CGImageGetDataProvider(src)));
     if (!data)
@@ -503,8 +569,11 @@ struct image *decode_imageio(const void *data, size_t size, const char **note,
                              char *err, size_t err_len)
 {
     *note = NULL;
-    if (png_is_cut_off(data, size))
-        return fail("the file is cut off", err, err_len);
+    const char *problem = png_problem(data, size);
+    if (!problem && size >= 2 && !memcmp(data, "BM", 2))
+        problem = bmp_problem(data, size);
+    if (problem)
+        return fail(problem, err, err_len);
     // Nothing may use data after this returns.
     @autoreleasepool {
         NSData *file = [[NSData alloc] initWithBytesNoCopy:(void *)data

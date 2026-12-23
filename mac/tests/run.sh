@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the Mac app without a window: that the values of images are those in
-# tests/golden and expected.txt, and the tests in test_load.m. The results are
-# in build/mac/app-tests.
+# tests/golden and expected.txt, and the tests in test_load.m and test_render.m.
+# The results are in build/mac/app-tests.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -30,11 +30,17 @@ for source in $ROOT/core/*.c $ROOT/mac/src/*.m; do
     name=${source##*/}
     SHARED="$SHARED ${name%.*}.o"
 done
-for name in dump test_load; do
+for name in dump test_load test_render; do
     clang $CFLAGS $SANITIZE -o $name $name.o $SHARED ../exr.a \
-        -framework Foundation -framework CoreGraphics -framework ImageIO
+        -framework Foundation -framework CoreGraphics -framework ImageIO \
+        -framework Metal -framework CoreText
 done
 cd $ROOT
+
+# At the same time as the rest, because it mostly waits for the GPU.
+MTL_DEBUG_LAYER=1 $GUARD $OUT/test_render mac/src/shader.metal \
+    >$OUT/render.txt 2>&1 &
+RENDER=$!
 
 # compare NAME EXPECTED images|histogram FILE...
 compare()
@@ -78,3 +84,10 @@ for name in $NAMES; do
     fi
     echo "$name: $(grep -c : "$log") passed"
 done
+
+echo "Testing drawing..."
+wait $RENDER || {
+    cat $OUT/render.txt
+    exit 1
+}
+tail -n 1 $OUT/render.txt

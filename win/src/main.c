@@ -1,4 +1,3 @@
-#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 
@@ -13,8 +12,10 @@
 #include "image.h"
 #include "info.h"
 #include "loader.h"
+#include "panel.h"
 #include "playlist.h"
 #include "render.h"
+#include "utf8.h"
 #include "view.h"
 
 #define WM_LOADED WM_APP
@@ -326,48 +327,6 @@ static void format_label(wchar_t *buf, size_t len)
     }
 }
 
-static void format_values(wchar_t *buf, size_t len, int px, int py)
-{
-    int i[4];
-    float f[4];
-    wchar_t pos[32];
-    // Pad everything, so that the size of the magnifier never changes.
-    swprintf(pos, ARRAYSIZE(pos), L"X %d  Y %d", px, py);
-    if (px < 0 || py < 0 || px >= s.shown->w || py >= s.shown->h) {
-        _snwprintf_s(buf, len, _TRUNCATE, L"%-21s\nR\nG\nB\nA", pos);
-        return;
-    }
-    image_get_pixel(s.shown, px, py, i, f);
-    _snwprintf_s(buf, len, _TRUNCATE,
-                 L"%-21s\nR %5d  %-12.6g\nG %5d  %-12.6g\nB %5d  %-12.6g\n"
-                 L"A %5d  %-12.6g", pos, i[0], f[0], i[1], f[1], i[2], f[2],
-                 i[3], f[3]);
-}
-
-static void format_histogram(wchar_t *buf, size_t len)
-{
-    double total = (double)s.shown->w * s.shown->h;
-    int pos = _snwprintf_s(buf, len, _TRUNCATE, L"        min       max");
-    if (image_is_float(s.shown)) {
-        pos += _snwprintf_s(buf + pos, len - pos, _TRUNCATE,
-                            L"      <0      >1");
-    }
-    for (int c = 0; c < 4; c++) {
-        // Nothing but NaN.
-        bool empty = s.hist.min[c] > s.hist.max[c];
-        pos += _snwprintf_s(buf + pos, len - pos, _TRUNCATE,
-                            L"\n%c %9.4g %9.4g", L"RGBA"[c],
-                            empty ? NAN : s.hist.min[c],
-                            empty ? NAN : s.hist.max[c]);
-        if (image_is_float(s.shown)) {
-            pos += _snwprintf_s(buf + pos, len - pos, _TRUNCATE,
-                                L" %6.2f%% %6.2f%%",
-                                s.hist.below[c] * 100 / total,
-                                s.hist.above[c] * 100 / total);
-        }
-    }
-}
-
 // Both are only computed when needed, so they cost nothing while hidden.
 static void update_panels(void)
 {
@@ -403,11 +362,15 @@ static void paint(void)
     };
     view_origin(&s.view, &f.x, &f.y);
     format_label(label, ARRAYSIZE(label));
-    if (f.histogram)
-        format_histogram(hist, ARRAYSIZE(hist));
+    char text[512];
+    if (f.histogram) {
+        histogram_text(text, sizeof(text), s.shown, &s.hist);
+        utf8_to_wide(text, hist, ARRAYSIZE(hist));
+    }
     if (f.magnifier) {
         view_pixel(&s.view, s.mouse.x, s.mouse.y, &f.px, &f.py);
-        format_values(values, ARRAYSIZE(values), f.px, f.py);
+        magnifier_text(text, sizeof(text), s.shown, f.px, f.py);
+        utf8_to_wide(text, values, ARRAYSIZE(values));
     }
 
     update_cursor();

@@ -2,8 +2,7 @@
 
 SIV (Simple Image Viewer) is a small, fast image viewer for looking at channels
 and exact pixel values. There is a Windows version, and a Mac version for
-macOS 14 or newer on Apple Silicon. The Mac version has no magnifier, histogram
-or file information yet, and was only tested on macOS 26.
+macOS 14 or newer on Apple Silicon. The Mac version was only tested on macOS 26.
 
     siv.exe [image]                        Windows
     siv.app/Contents/MacOS/siv [image]     Mac
@@ -29,7 +28,6 @@ Opens PNG, JPG, BMP, GIF, TIFF, TGA, HDR and EXR.
 
 On the Mac:
 
-- `I`, `H` and `O` do nothing yet.
 - `Cmd+O` opens an image instead of `Ctrl+O`. You can also drop it on the window
   or the icon, or use "Open With" in Finder.
 - `Cmd+Q` and closing the window quit too.
@@ -37,6 +35,7 @@ On the Mac:
 - On a trackpad, two fingers pan. Pinch, or scroll with `Cmd`, to zoom. A mouse
   wheel zooms and middle mouse drag pans, like on Windows.
 - Letter keys go by their position, so they work with any keyboard layout.
+- The magnifier only appears while the window is active.
 
 ## Pixel values
 
@@ -69,15 +68,21 @@ On the Mac:
 - TIFFs with more than one channel besides the colors are refused too. Only
   8-bit RGB with alpha first opens, without the other channels, and the label
   says so.
-- An 8-bit RGB TIFF with straight alpha that is 0 in every pixel shows alpha as
-  255.
+- An 8-bit RGB TIFF with alpha that is 0 in every pixel shows alpha as 255,
+  unless the colors are premultiplied. The same goes for a fourth channel that
+  isn't marked as alpha.
 - Fully transparent pixels of a GIF are shown as 0, not in their stored color.
 - BMP with 5 bits for each channel: values are up to 7 too low, for example
-  white is 248. With 5, 6 and 5 bits they are right. BMPs with unusual color
-  masks, such as 10 bits per channel, are refused.
+  white is 248. If the file has color masks for these 5 bits, it is refused, and
+  so are most other masks, such as 10 bits per channel. Masks for 5, 6 and 5
+  bits are right.
 - A cut-off or damaged PNG is an error, except if a program saved too few pixels
   with a right checksum. A cut-off or damaged JPG, TIFF, GIF or BMP can show
   wrong pixels.
+- `O` can't read color profiles in GIF and BMP files, so their color space is
+  always "unknown".
+- `O` has other names for pixel formats than on Windows, and no density if the
+  file doesn't contain one.
 
 ## Building
 
@@ -106,8 +111,9 @@ opens, but not the next one.
 
 ## Development
 
-- `core/`: code for both apps: pixel access, EXR/HDR/TGA decoding, histogram
-  counting and zoom.
+- `core/`: code for both apps: pixel access, EXR/HDR/TGA decoding, zoom,
+  histogram counting, file information, and the text and layout of the
+  magnifier and histogram.
 - `win/`: the Windows app.
 - `mac/`: the Mac app, with its own tests in `mac/tests`.
 - `tests/`: tests with sample images. The expected results are in
@@ -121,7 +127,9 @@ and parts of the Windows app.
 The rules for `core/`:
 
 - `core/` is plain C11. It has no Windows or Apple headers and never calls the
-  apps; the apps call it.
+  apps; the apps call it. The one exception is `struct source`: file information
+  can be anywhere in a file of several GB, so `core/` reads it with a function
+  of the app.
 - The apps open files. `core/` gets bytes and returns pixels or text.
 - Text in `core/` is UTF-8 `char`, not `wchar_t`, which is 2 bytes on Windows
   and 4 on a Mac. The Windows app converts at the border.
@@ -131,10 +139,10 @@ The rules for `core/`:
 - Code moves in small steps. Each step switches Windows to the shared version
   and deletes the old one, so there are never two copies.
 - Every move to `core/` comes with a test that runs on both systems and compares
-  exact pixel values.
+  exact pixel values or text.
 
-Likely to move next: file info parsing. Window handling, rendering, text
-drawing, file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
+Window handling, rendering, text drawing, file dialogs and the
+PNG/JPG/TIFF/GIF/BMP decoders stay native.
 
 Daily work:
 

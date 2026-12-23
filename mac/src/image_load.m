@@ -12,27 +12,32 @@
 #include "decode_imageio.h"
 #include "image_load.h"
 
+int image_open(const char *path, struct stat *st, char *err, size_t err_len)
+{
+    // Opening a pipe would wait for somebody to write to it.
+    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (f < 0 || fstat(f, st))
+        snprintf(err, err_len, "%s", strerror(errno));
+    else if (S_ISREG(st->st_mode))
+        return f;
+    else
+        snprintf(err, err_len, "%s", S_ISDIR(st->st_mode) ?
+                 strerror(EISDIR) : "not a regular file");
+    if (f >= 0)
+        close(f);
+    return -1;
+}
+
 // Not mapped, because the file can change while it is decoded.
 static void *read_file(const char *path, size_t *size, char *err,
                        size_t err_len)
 {
-    char *data = NULL;
     struct stat st;
-    // Opening a pipe would wait for somebody to write to it.
-    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-    if (f < 0 || fstat(f, &st))
-        goto fail;
-    if (S_ISDIR(st.st_mode)) {
-        errno = EISDIR;
-        goto fail;
-    }
-    if (!S_ISREG(st.st_mode)) {
-        snprintf(err, err_len, "not a regular file");
-        close(f);
+    int f = image_open(path, &st, err, err_len);
+    if (f < 0)
         return NULL;
-    }
 
-    data = malloc((size_t)st.st_size + 1);
+    char *data = malloc((size_t)st.st_size + 1);
     if (!data)
         goto fail;
 
@@ -52,8 +57,7 @@ static void *read_file(const char *path, size_t *size, char *err,
 
 fail:
     snprintf(err, err_len, "%s", strerror(errno));
-    if (f >= 0)
-        close(f);
+    close(f);
     free(data);
     return NULL;
 }

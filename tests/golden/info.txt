@@ -1,0 +1,503 @@
+UPPER.EXR
+  Format        OpenEXR
+  File size     638 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+attributes.exr
+  Format        OpenEXR
+  File size     1.05 KB (1077 bytes)
+  Resolution    4x3, aspect 4:3 = 1.333
+  Depth         half
+  Channels      3: B, G, R
+  Compression   none
+  Color space   linear, custom primaries
+  Primaries     R 0.7,0.3 G 0.2,0.7 B 0.15,0.05 W 0.33,0.34
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 3,2
+  Display win.  0,0 to 3,2
+  Pixel aspect  1
+  testFloat     0.004
+  testInt       -100
+  testRational  24000/1001
+  testString    Test comment
+  testV2f       1.5, -2.25
+  testV2i       1920, -1080
+  testV3f       0.1, 2, 3e+06
+  zExtraAttribute01 1
+  zExtraAttribute02 2
+  zExtraAttribute03 3
+  zExtraAttribute04 4
+  zExtraAttribute05 5
+  zExtraAttribute06 6
+  zExtraAttribute07 7
+  zExtraAttribute08 8
+  zExtraAttribute09 9
+  ...           more attributes not shown
+bad_empty.exr
+  Format        OpenEXR
+  File size     0 bytes
+  Error         unsupported feature
+bad_text.exr
+  Format        OpenEXR
+  File size     35 bytes
+  Error         invalid or unsupported EXR file
+bad_text.hdr
+  Format        Radiance HDR
+  File size     35 bytes
+  Stored as     RGB with a shared exponent, 8 bits each
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+bad_text.tga
+  Format        TGA
+  File size     35 bytes
+  Resolution    29816x26144, 779.51 MP, aspect 1.14
+  Stored as     palette, 32 bits per pixel, 12 of them alpha
+  Compression   RLE
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+exr_128.exr
+  Format        OpenEXR
+  File size     883 bytes
+  Resolution    5x128, aspect 0.03906
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 4,127
+  Display win.  0,0 to 4,127
+  Pixel aspect  1
+exr_64.exr
+  Format        OpenEXR
+  File size     607 bytes
+  Resolution    5x64, aspect 0.07812
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 4,63
+  Display win.  0,0 to 4,63
+  Pixel aspect  1
+exr_65.exr
+  Format        OpenEXR
+  File size     5.38 KB (5515 bytes)
+  Resolution    5x65, aspect 1:13 = 0.07692
+  Depth         float
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 4,64
+  Display win.  0,0 to 4,64
+  Pixel aspect  1
+exr_b44.exr
+  Format        OpenEXR
+  File size     3.62 KB (3707 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   B44 (lossy)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_float.exr
+  Format        OpenEXR
+  File size     7.79 KB (7980 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         float
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_layer.exr
+  Format        OpenEXR
+  File size     666 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: beauty.A, beauty.B, beauty.G, beauty.R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_layers.exr
+  Format        OpenEXR
+  File size     1.05 KB (1083 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      13: A, AAA.B, AAA.G, AAA.R, B, G, R, aaa.B, aaa.G, aaa.R, zzz.B, zzz....
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_mixed.exr
+  Format        OpenEXR
+  File size     3.43 KB (3522 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         mixed, first is half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_multipart.exr
+  Format        OpenEXR
+  File size     1.83 KB (1874 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      1: Z
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+  Parts         3: part0, part1, part2
+exr_noalpha.exr
+  Format        OpenEXR
+  File size     578 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      3: B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_none.exr
+  Format        OpenEXR
+  File size     6.72 KB (6883 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   none
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_outside.exr
+  Format        OpenEXR
+  File size     435 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   100,50 to 119,62
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_piz.exr
+  Format        OpenEXR
+  File size     2.62 KB (2683 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   PIZ
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_pxr24.exr
+  Format        OpenEXR
+  File size     746 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   PXR24 (lossy)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_rle.exr
+  Format        OpenEXR
+  File size     1.35 KB (1384 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   RLE
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_special.exr
+  Format        OpenEXR
+  File size     427 bytes
+  Resolution    4x2, aspect 2:1 = 2
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   none
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 3,1
+  Display win.  0,0 to 3,1
+  Pixel aspect  1
+exr_two_layers.exr
+  Format        OpenEXR
+  File size     831 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      8: one.A, one.B, one.G, one.R, two.A, two.B, two.G, two.R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_uint.exr
+  Format        OpenEXR
+  File size     6.11 KB (6264 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         uint32
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_window.exr
+  Format        OpenEXR
+  File size     500 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      3: B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   5,27 to 30,50
+  Display win.  10,20 to 46,40
+  Pixel aspect  1
+exr_window2.exr
+  Format        OpenEXR
+  File size     631 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   25,12 to 60,33
+  Display win.  10,20 to 46,40
+  Pixel aspect  1
+exr_y.exr
+  Format        OpenEXR
+  File size     375 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      1: Y
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_ya.exr
+  Format        OpenEXR
+  File size     469 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      2: A, Y
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_yc.exr
+  Format        OpenEXR
+  File size     370 bytes
+  Resolution    16x12, aspect 4:3 = 1.333
+  Depth         half
+  Channels      3: BY, RY, Y
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 15,11
+  Display win.  0,0 to 15,11
+  Pixel aspect  1
+exr_zip.exr
+  Format        OpenEXR
+  File size     638 bytes
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIP (zip, 16 lines)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_zips.exr
+  Format        OpenEXR
+  File size     1.61 KB (1657 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZIPS (zip, 1 line)
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+exr_zstd.exr
+  Format        OpenEXR
+  File size     5.48 KB (5621 bytes)
+  Resolution    37x21, aspect 37:21 = 1.762
+  Depth         half
+  Channels      4: A, B, G, R
+  Compression   ZSTD
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 36,20
+  Display win.  0,0 to 36,20
+  Pixel aspect  1
+gamma.tga
+  Format        TGA
+  File size     575 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 24 bits per pixel, 0 of them alpha
+  Compression   none
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         2.2
+hdr_rgbe.hdr
+  Format        Radiance HDR
+  File size     290 bytes
+  FORMAT        32-bit_rle_rgbe
+  Resolution    11x5, aspect 11:5 = 2.2
+  Stored as     RGB with a shared exponent, 8 bits each
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+size_2047.tga
+  Format        TGA
+  File size     1.99 KB (2047 bytes)
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 24 bits per pixel, 0 of them alpha
+  Compression   none
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+text.hdr
+  Format        Radiance HDR
+  File size     278 bytes
+  SOFTWARE      Test Software 1.0
+  EXPOSURE      0.5
+  PRIMARIES     0.64 0.33 0.3 0.6 0.15 0.06 0.3333 0.3333
+  VIEW          This line is longer than the 72 characters that are shown of a value,...
+  FORMAT        32-bit_rle_rgbe
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB with a shared exponent, 8 bits each
+  Color space   linear, see PRIMARIES
+  Gamma         1 (linear)
+tga_bottomup.tga
+  Format        TGA
+  File size     291 bytes
+  Resolution    13x7, aspect 13:7 = 1.857
+  Stored as     RGB, 24 bits per pixel, 0 of them alpha
+  Compression   none
+  Row order     bottom to top
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+tga_gray.tga
+  Format        TGA
+  File size     109 bytes
+  Resolution    13x7, aspect 13:7 = 1.857
+  Stored as     gray, 8 bits per pixel, 0 of them alpha
+  Compression   none
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+tga_rgb.tga
+  Format        TGA
+  File size     291 bytes
+  Resolution    13x7, aspect 13:7 = 1.857
+  Stored as     RGB, 24 bits per pixel, 0 of them alpha
+  Compression   none
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+tga_rgba_rle.tga
+  Format        TGA
+  File size     311 bytes
+  Resolution    13x7, aspect 13:7 = 1.857
+  Stored as     RGB, 32 bits per pixel, 8 of them alpha
+  Compression   RLE
+  Row order     top to bottom
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+utf8.exr
+  Format        OpenEXR
+  File size     464 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Depth         half
+  Channels      3: B, G, R
+  Compression   none
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 3,2
+  Display win.  0,0 to 3,2
+  Pixel aspect  1
+  owner         Тест ? end
+utf8.hdr
+  Format        Radiance HDR
+  File size     114 bytes
+  OWNER         Тест ? end
+  FORMAT        32-bit_rle_rgbe
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB with a shared exponent, 8 bits each
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)

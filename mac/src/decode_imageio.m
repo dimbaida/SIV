@@ -17,6 +17,7 @@
 #include "stb_image.h"
 #pragma clang diagnostic pop
 
+#include "bytes.h"
 #include "decode_imageio.h"
 #include "tiff_info.h"
 
@@ -42,16 +43,6 @@ static bool is_png(const uint8_t *data, size_t size)
     return size >= 8 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8);
 }
 
-static uint32_t get_be32(const uint8_t *p)
-{
-    return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
-}
-
-static uint32_t get_le32(const uint8_t *p)
-{
-    return (uint32_t)p[3] << 24 | p[2] << 16 | p[1] << 8 | p[0];
-}
-
 // ImageIO invents missing and damaged pixels without telling. So check that all
 // chunks up to the last one are there, and the checksums of those that matter
 // for the pixels. Too few pixels with a right checksum aren't noticed. Returns
@@ -63,13 +54,13 @@ static const char *png_problem(const uint8_t *data, size_t size)
         return NULL;
     for (size_t pos = 8; size - pos >= 12;) {
         const uint8_t *p = data + pos;
-        size_t len = get_be32(p);
+        size_t len = be32(p);
         if (len > size - pos - 12)
             return cut_off;
         // An upper case letter means that the chunk is needed for the pixels.
         // tRNS is the only other one that changes them.
         bool matters = !(p[4] & 0x20) || !memcmp(p + 4, "tRNS", 4);
-        if (matters && crc32_z(0, p + 4, len + 4) != get_be32(p + 8 + len))
+        if (matters && crc32_z(0, p + 4, len + 4) != be32(p + 8 + len))
             return "the file is damaged";
         if (!memcmp(p + 4, "IEND", 4))
             return NULL;
@@ -91,18 +82,18 @@ static const char *bmp_problem(const uint8_t *data, size_t size)
     static const char unknown[] =
         "macOS can't read BMPs with these color masks correctly";
     // The oldest header has 12 bytes, and nothing about masks.
-    uint32_t header = size < 54 ? 0 : get_le32(data + 14);
-    if (header < 40 || get_le32(data + 30) != 3)
+    uint32_t header = size < 54 ? 0 : le32(data + 14);
+    if (header < 40 || le32(data + 30) != 3)
         return NULL;
     // The masks are in the same place for all of these headers, but the older
     // ones have none for alpha.
-    uint32_t bits = data[28] | data[29] << 8;
+    uint32_t bits = le16(data + 28);
     if (size < 70 || (header != 40 && header != 52 && header != 56 &&
                       header != 108 && header != 124))
         return unknown;
-    uint32_t r = get_le32(data + 54), g = get_le32(data + 58);
-    uint32_t b = get_le32(data + 62);
-    uint32_t a = header >= 56 ? get_le32(data + 66) : 0;
+    uint32_t r = le32(data + 54), g = le32(data + 58);
+    uint32_t b = le32(data + 62);
+    uint32_t a = header >= 56 ? le32(data + 66) : 0;
     if (bits == 32) {
         return is_byte_mask(r) && is_byte_mask(g) && is_byte_mask(b) &&
                (!a || is_byte_mask(a)) ? NULL : unknown;
@@ -442,14 +433,26 @@ static struct image *convert(CGImageRef src, NSData *data, char *err,
 
 // ImageIO knows more formats, but wasn't tested with them. For some it is known
 // to change the values, such as PSD, or EXR with another extension.
-static bool is_supported(CGImageSourceRef source)
+const char *imageio_format(CGImageSourceRef source)
 {
-    NSArray<NSString *> *types = @[
-        @"public.png", @"public.jpeg", @"public.tiff", @"com.compuserve.gif",
-        @"com.microsoft.bmp",
-    ];
+    NSDictionary<NSString *, NSString *> *formats = @{
+        @"public.png": @"PNG",
+        @"public.jpeg": @"JPEG",
+        @"public.tiff": @"TIFF",
+        @"com.compuserve.gif": @"GIF",
+        @"com.microsoft.bmp": @"BMP",
+    };
     NSString *type = (__bridge NSString *)CGImageSourceGetType(source);
-    return type && [types containsObject:type];
+    return type ? formats[type].UTF8String : NULL;
+}
+
+static bool read_data(void *user, uint64_t pos, void *dst, size_t len)
+{
+    NSData *file = (__bridge NSData *)user;
+    if (pos > file.length || len > file.length - pos)
+        return false;
+    memcpy(dst, (const char *)file.bytes + pos, len);
+    return true;
 }
 
 static struct image *decode(NSData *file, const char **note, char *err,
@@ -465,7 +468,8 @@ static struct image *decode(NSData *file, const char **note, char *err,
     id holder = CFBridgingRelease(CGImageSourceCreateWithData(
         (__bridge CFDataRef)file, cf_options));
     CGImageSourceRef source = (__bridge CGImageSourceRef)holder;
-    if (!source || !is_supported(source))
+    const char *format = source ? imageio_format(source) : NULL;
+    if (!format)
         return fail("not a supported image", err, err_len);
 
     static const char damaged[] = "damaged, or not a supported kind of image";
@@ -509,8 +513,11 @@ static struct image *decode(NSData *file, const char **note, char *err,
         return fail("not a supported pixel layout", err, err_len);
 
     struct tiff_info info, *tiff = NULL;
-    if (CFEqual(CGImageSourceGetType(source), CFSTR("public.tiff"))) {
-        if (tiff_info_read(file.bytes, file.length, &info) &&
+    if (!strcmp(format, "TIFF")) {
+        struct source data_source = {
+            (__bridge void *)file, file.length, read_data,
+        };
+        if (tiff_info_read(&data_source, &info) &&
             info.w == CGImageGetWidth(src) && info.h == CGImageGetHeight(src))
             tiff = &info;
         const char *problem = tiff_problem(tiff, src);

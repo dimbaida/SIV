@@ -1,0 +1,10 @@
+#?RADIANCE
+SOFTWARE=Test Software 1.0
+EXPOSURE=0.5
+PRIMARIES=0.64 0.33 0.3 0.6 0.15 0.06 0.3333 0.3333
+VIEW=This line is longer than the 72 characters that are shown of a value, so its end is cut
+FORMAT=32-bit_rle_rgbe
+
+-Y 3 +X 4
+
+ú€õ€ð€ë$€!ß€(Ú€/Õ&€6Ð1€8Ä€?¿(€Fº3€Mµ>€

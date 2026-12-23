@@ -73,11 +73,11 @@ echo Testing utf8.c...
 
 echo Testing damaged files...
 rem One process for each sample. The pipe makes this wait until all of them are
-rem done. Whether it passed is in the last line of each result.
+rem done. Whether it passed is in the last line of each result. Parentheses around
+rem the loop's body would be echoed for every sample.
 (
-    for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
+    for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do ^
         @start /b %OUT%\test_core tests\samples %%~nxf >%OUT%\damaged_%%~nxf.txt
-    )
 ) 2>&1 | more
 for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
     findstr /x /c:"passed" %OUT%\damaged_%%~nxf.txt >nul || (

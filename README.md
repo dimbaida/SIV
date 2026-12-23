@@ -49,10 +49,11 @@ white areas don't hide the rest.
 ## Building
 
 Run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
-component.
+component. It creates `SIV.exe` in the repository root.
 
-GitHub also builds every pull request and every push to `main`. `SIV.exe` is
-under "Artifacts" on the page of each run.
+GitHub also builds every pull request and every push to `main`. To download
+`SIV.exe`, open a run on `main` and look under "Artifacts". Builds of pull
+requests can contain unreviewed code. Downloads are deleted after 90 days.
 
 Uses [stb_image](https://github.com/nothings/stb) and
 [tinyexr](https://github.com/syoyo/tinyexr), see `third_party`.

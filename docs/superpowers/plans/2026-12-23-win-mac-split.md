@@ -253,7 +253,11 @@ Expected: `file build/check/SIV.exe` says it is a PE32+ executable for x86-64.
 
 Open a PNG and an EXR. For each, press `I` and compare a pixel with the old `SIV.exe`, press `H` and `O`, and look at the icon in Explorer. If possible, double-click `win\build.bat` too.
 
-- [ ] **Step 4: Merge, after Dmytro says so**
+- [ ] **Step 4: Mark the spec done**
+
+Once the check has passed, change the status line of the spec to `Status: done, see docs/superpowers/plans/2026-12-23-win-mac-split.md.`, commit, push, and wait for the build to pass.
+
+- [ ] **Step 5: Merge, after Dmytro says so**
 
 A merge commit, not a squash: squashing would mix the move with the other changes and break the file history.
 
@@ -262,7 +266,7 @@ gh pr ready
 gh pr merge --merge --delete-branch
 ```
 
-- [ ] **Step 5: Check `main`**
+- [ ] **Step 6: Check `main`**
 
 Run: `git switch main && git pull && sleep 20 && gh run watch "$(gh run list --branch main --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status`
 Expected: the build of `main` passes.

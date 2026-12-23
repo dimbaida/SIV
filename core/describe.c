@@ -325,9 +325,10 @@ static void add_tiff(struct info *s, const struct system_info *info)
 }
 
 // may_have_icc is false if the file certainly has no profile. Decoders make one
-// up from other values, for example from EXIF or gAMA.
+// up from other values, for example from EXIF or gAMA. unsure is whether there
+// could be one that wasn't read.
 static void add_color(struct info *s, const struct system_info *info,
-                      const struct png *png, bool may_have_icc)
+                      const struct png *png, bool may_have_icc, bool unsure)
 {
     const struct icc *icc = &info->icc;
     const char *shown = info->is_float ? "linear" : "sRGB";
@@ -350,7 +351,6 @@ static void add_color(struct info *s, const struct system_info *info,
         add(s, "Color space", "Adobe RGB (EXIF)");
         add(s, "Gamma", "2.2");
     } else {
-        bool unsure = info->icc_unsure && may_have_icc;
         add(s, "Color space", "%s, shown as %s",
             unsure ? "unknown" : "not specified", shown);
         if (!unsure && !png->gamma)
@@ -435,7 +435,9 @@ static void add_system(struct info *s, const struct system_info *info,
         add_tiff(s, info);
     bool no_icc = (is_png && png.complete && !png.has_icc) ||
                   (is_jpeg && jpeg.complete && !jpeg.has_icc);
-    add_color(s, info, &png, !no_icc);
+    // The profile of a PNG or JPG can be damaged, or after the last read.
+    bool unsure = is_png || is_jpeg ? !no_icc : info->icc_unsure;
+    add_color(s, info, &png, !no_icc, unsure);
 
     if (is_known(info->dpi_x) && is_known(info->dpi_y)) {
         add(s, "Density", "%.4gx%.4g DPI%s", info->dpi_x, info->dpi_y,

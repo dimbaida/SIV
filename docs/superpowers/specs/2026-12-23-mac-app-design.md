@@ -99,7 +99,7 @@ Same as Windows unless listed here.
 | Colors | The window is marked as sRGB, so macOS adapts it to the screen. The magnifier isn't affected |
 | Cursor | The same white cross with a black edge as on Windows, over the image while the window is active. Otherwise the arrow |
 | Magnifier | Only while the window is active, because macOS doesn't let an app in the background hide the cursor, so there would be two |
-| File information | The color space is "unknown" if the file could have a profile that SIV can't read, for example in a GIF or BMP, because ImageIO makes up profiles. Pixel formats have other names, because those of Windows don't exist on a Mac. No density if the file has none |
+| File information | The color space of a GIF, a BMP or a TIFF with a damaged profile is "unknown", because ImageIO makes up profiles and SIV can't read these itself. Pixel formats have other names, because those of Windows don't exist on a Mac. No density if the file has none |
 
 ## Decoding
 

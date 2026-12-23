@@ -30,7 +30,8 @@ struct system_info {
     bool dpi_unsure;    // could also be the default
     int exif_space;     // 1: sRGB, 2: Adobe RGB
     struct icc icc;
-    bool icc_unsure;    // could have a profile that the app can't read
+    bool icc_unsure;    // could have a profile that the app can't read. Not
+                        // used for a PNG or JPG
     int compression, photometric; // TIFF tags, photometric -1 if unknown
     bool predictor, planar, tiled;
     // More than the 72 characters that are shown.

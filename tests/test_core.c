@@ -875,12 +875,31 @@ static void test_info_unsure(const char *dir)
             check_line(files[n].gamma, __LINE__);
         else
             CHECK(!strstr(info_text, "Gamma"));
+        // A PNG or JPG gives the same without the flag. Other files are only
+        // unsure with it.
+        char want[sizeof(info_text)];
+        memcpy(want, info_text, sizeof(want));
+        info.icc_unsure = false;
+        describe(FORMAT_SYSTEM, &info, data, files[n].len ? files[n].len :
+                                                            size);
+        if (!strcmp(files[n].format, "PNG") || !strcmp(files[n].format, "JPEG"))
+            CHECK(!strcmp(info_text, want));
+        else
+            check_line(missing, __LINE__);
+        info.icc_unsure = true;
         // The flag doesn't matter if the profile could be read.
         info.icc = made_up;
         describe(FORMAT_SYSTEM, &info, data, size);
         CHECK(!strstr(info_text, "unknown"));
         free(data);
     }
+
+    // Too short for the number of the part, so nobody knows what it was.
+    static const char cut[] = "\xff\xd8\xff\xe2\0\x0eICC_PROFILE\0\xff\xd9";
+    static const struct system_info jpeg = {.format = "JPEG"};
+    describe(FORMAT_SYSTEM, &jpeg, cut, sizeof(cut) - 1);
+    check_line(unknown, __LINE__);
+    CHECK(!strstr(info_text, "Gamma"));
 
     static const struct system_info linear = {
         .format = "other", .is_float = true, .icc_unsure = true,

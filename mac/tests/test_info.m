@@ -369,6 +369,42 @@ static void test_damaged_profile(const char *dir, const char *temp)
     }
 }
 
+// A segment that is too short for the number of the part doesn't hide a
+// profile. If there is no other, it isn't known whether there was one.
+static void test_short_part(const char *dir, const char *temp)
+{
+    static const struct {
+        const char *name, *line;
+        bool has_profile;
+    } cases[] = {
+        {"icc.jpg", "Color space   Test Profile v2", true},
+        {"plain.jpg", "Color space   unknown, shown as sRGB", false},
+    };
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/short.jpg", temp);
+    for (size_t n = 0; n < 2 * COUNT(cases); n++) {
+        // The name with its 0, and nothing or one byte after it.
+        uint8_t segment[] = "\xff\xe2\0\0ICC_PROFILE\0\1";
+        size_t size, len = 12 + n % 2;
+        uint8_t *data = read_sample(dir, cases[n / 2].name, &size);
+        uint8_t *longer = malloc(size + 4 + len);
+        if (data && CHECK(longer)) {
+            segment[3] = (uint8_t)(2 + len);
+            memcpy(longer, data, 2);
+            memcpy(longer + 2, segment, 4 + len);
+            memcpy(longer + 6 + len, data + 2, size - 2);
+            size += 4 + len;
+            CHECK(has_profile(longer, size) == cases[n / 2].has_profile);
+            write_file(path, longer, size);
+            NSString *text = info_read(@(path));
+            if (!CHECK(has_line(text, cases[n / 2].line)))
+                fprintf(stderr, "case %zu:\n%s\n", n, text.UTF8String);
+        }
+        free(longer);
+        free(data);
+    }
+}
+
 // A PNG with the text chunk "Software". The checksum isn't checked.
 static void test_software(const char *dir, const char *temp)
 {
@@ -475,6 +511,7 @@ int main(int argc, char **argv)
             test_density(dir, temp);
             test_jfif(dir, temp);
             test_damaged_profile(dir, temp);
+            test_short_part(dir, temp);
             test_software(dir, temp);
         }
     }

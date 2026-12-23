@@ -95,10 +95,9 @@ static void *read_jpeg(const struct source *src, size_t *size)
     struct part parts[256] = {0};
     int count = 0;
     while (jpeg_next(&c, &chunk)) {
-        if (!chunk.is_profile)
+        // A part has at least its number and how many there are.
+        if (!chunk.is_profile || chunk.len < HEADER)
             continue;
-        if (chunk.len < HEADER)
-            return NULL;
         int part = chunk.data[NAME], total = chunk.data[NAME + 1];
         if (!part || part > total || parts[part].pos ||
             (count && total != count))

@@ -7,7 +7,7 @@
 #import <Foundation/Foundation.h>
 
 #include <fcntl.h>
-#include <malloc/malloc.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -86,6 +86,9 @@ static void test_list(void)
     CHECK(!mkdir([dir stringByAppendingPathComponent:@"dir.png"].UTF8String,
                  0777));
 
+    CHECK(!mkfifo([dir stringByAppendingPathComponent:@"pipe.png"].UTF8String,
+                  0666));
+
     SivPlaylist *list = [[SivPlaylist alloc] init];
     CHECK(list.count == 0 && ![list peek:0]);
     NSString *path = [dir stringByAppendingPathComponent:@"img9.png"];
@@ -127,6 +130,28 @@ static void test_links(void)
     check_list(list, @[@"a.png", @"b.png"], 1);
 }
 
+// With Finder's flag. A link has a flag of its own.
+static void test_hidden(void)
+{
+    NSString *dir = make_folder(@"hidden");
+    NSString *file = make_file(dir, @"a.png");
+    NSString *hidden = make_file(dir, @"b.png");
+    NSString *shown_link = [dir stringByAppendingPathComponent:@"c.png"];
+    NSString *hidden_link = [dir stringByAppendingPathComponent:@"d.png"];
+    CHECK(!symlink("b.png", shown_link.UTF8String));
+    CHECK(!symlink("a.png", hidden_link.UTF8String));
+    CHECK(!chflags(hidden.UTF8String, UF_HIDDEN));
+    CHECK(!lchflags(hidden_link.UTF8String, UF_HIDDEN));
+
+    SivPlaylist *list = [[SivPlaylist alloc] init];
+    [list open:file];
+    check_list(list, @[@"a.png", @"c.png"], 0);
+    [list open:hidden];
+    check_list(list, @[@"a.png", @"b.png", @"c.png"], 1);
+    [list open:hidden_link];
+    check_list(list, @[@"a.png", @"c.png", @"d.png"], 2);
+}
+
 static void test_unicode(void)
 {
     // The first two letters of the name have a second form each.
@@ -160,6 +185,31 @@ static void test_case(void)
     [list open:[dir stringByAppendingPathComponent:@"B.PNG"]];
     if (!pathconf(dir.UTF8String, _PC_CASE_SENSITIVE)) {
         check_list(list, @[@"a.png", @"b.png"], 1);
+
+        // One letter can be the same as two.
+        dir = make_folder(@"letters");
+        make_file(dir, @"\u1fb3.png");
+        make_file(dir, @"stra\u00dfe.png");
+        [list open:[dir stringByAppendingPathComponent:@"STRASSE.PNG"]];
+        check_list(list, @[@"stra\u00dfe.png", @"\u1fb3.png"], 0);
+        [list open:[dir stringByAppendingPathComponent:
+                            @"\u0391\u0399.png"]];
+        check_list(list, @[@"stra\u00dfe.png", @"\u1fb3.png"], 1);
+
+        // The same file, so only the names tell which one was opened.
+        dir = make_folder(@"hard links");
+        NSString *file = make_file(dir, @"b.png");
+        for (NSString *name in @[@"a.png", @"c.png"]) {
+            CHECK(!link(file.UTF8String,
+                        [dir stringByAppendingPathComponent:name].UTF8String));
+        }
+        CHECK(!symlink("b.png", [dir stringByAppendingPathComponent:@"d.png"]
+                                    .UTF8String));
+        int pos = 0;
+        for (NSString *name in @[@"A.PNG", @"B.PNG", @"C.PNG", @"D.PNG"]) {
+            [list open:[dir stringByAppendingPathComponent:name]];
+            check_list(list, @[@"a.png", @"b.png", @"c.png", @"d.png"], pos++);
+        }
         return;
     }
 
@@ -197,6 +247,36 @@ static void test_not_listed(void)
     [list open:path];
     check_list(list, @[@"no.png"], 0);
     CHECK([[list peek:0] isEqualToString:path]);
+}
+
+// Paths that can't be handed to C.
+static NSArray<NSString *> *invalid_paths(void)
+{
+    unichar half = 0xd83d, zero = 0;
+    NSString *start = in_temp(@"a");
+    return @[
+        @"",
+        [start stringByAppendingFormat:@"%@.png",
+            [NSString stringWithCharacters:&half length:1]],
+        [start stringByAppendingFormat:@"%@.png",
+            [NSString stringWithCharacters:&zero length:1]],
+        [[start stringByAppendingString:
+            [NSString stringWithCharacters:&half length:1]]
+            stringByAppendingPathComponent:@"b.png"],
+        [start stringByPaddingToLength:5000
+                            withString:@"a"
+                       startingAtIndex:0],
+    ];
+}
+
+static void test_invalid(void)
+{
+    SivPlaylist *list = [[SivPlaylist alloc] init];
+    for (NSString *path in invalid_paths()) {
+        [list open:path];
+        // Only listed, so that loading it shows an error.
+        CHECK([list peek:0]);
+    }
 }
 
 // Counts how many exist, and where they are freed.
@@ -411,8 +491,11 @@ static void test_dropped(void)
     CHECK([take_uploads() isEqualToArray:(@[@1, @3])]);
     WAIT(textures == 1);
     // Results of dropped ones aren't kept for later either.
+    gate_width = 1;
     [loader want:@[files[2], files[0]]];
+    wait_gate();
     CHECK(!is_finished(loader, files[0]));
+    dispatch_semaphore_signal(gate_open);
     WAIT(is_finished(loader, files[0]));
     CHECK(take_done() == 1);
     CHECK([take_uploads() isEqualToArray:@[@1]]);
@@ -430,16 +513,31 @@ static void test_dropped(void)
     CHECK(!weak);
     CHECK(is_finished(loader, files[2]));
 
-    // Dropped and wanted again before it's finished.
-    gate_width = 4;
-    [loader want:@[files[3]]];
+    finish(loader);
+}
+
+// Dropped and wanted again while it's being loaded, like when a file is opened
+// again because it has changed.
+static void test_reopened(void)
+{
+    SivLoader *loader = make_loader();
+    NSString *path = make_image(30, 3);
+    gate_width = 30;
+    [loader want:@[path]];
     wait_gate();
+    NSMutableData *data = [NSMutableData dataWithContentsOfFile:path];
+    memset((char *)data.mutableBytes + 18, 99, data.length - 18);
+    CHECK([data writeToFile:path atomically:NO]);
     [loader want:@[]];
-    [loader want:@[files[3]]];
+    [loader want:@[path]];
     dispatch_semaphore_signal(gate_open);
-    WAIT(is_finished(loader, files[3]));
+    WAIT(is_finished(loader, path));
+    @autoreleasepool {
+        const uint8_t *p = [loader get:path].img->pixels;
+        CHECK(p[0] == 99);
+    }
     CHECK(take_done() == 1);
-    CHECK([take_uploads() isEqualToArray:@[@4]]);
+    CHECK([take_uploads() isEqualToArray:(@[@30, @30])]);
 
     finish(loader);
 }
@@ -521,6 +619,16 @@ static void test_errors(const char *samples)
         CHECK([loader get:rgb].img && ![loader get:rgb].converted);
     }
     CHECK(take_done() == 2);
+
+    for (NSString *path in invalid_paths()) {
+        [loader want:@[path]];
+        WAIT(is_finished(loader, path));
+        @autoreleasepool {
+            SivLoaded *res = [loader get:path];
+            CHECK(!res.img && res.err.length > 0);
+        }
+    }
+    CHECK(take_done() == 5);
     finish(loader);
 }
 
@@ -559,18 +667,22 @@ static void test_upload_limit(void)
 
 static size_t used_memory(void)
 {
-    malloc_statistics_t st;
-    malloc_zone_statistics(NULL, &st);
-    return st.size_in_use;
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (!CHECK(!task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info,
+                          &count)))
+        return 0;
+    return info.phys_footprint;
 }
 
-// Sanitizers don't count memory, so this only finds something without them.
+// Loads 800 MB. The limit is far from that, and also from the 256 MB that the
+// address sanitizer keeps after they are freed.
 static void test_memory(void)
 {
     NSString *large[2] = {make_image(1000, 1000), make_image(1001, 1000)};
     SivLoader *loader = make_loader();
     size_t before = used_memory();
-    for (int n = 0; n < 20; n++) {
+    for (int n = 0; n < 200; n++) {
         NSString *path = large[n % 2];
         [loader want:@[path]];
         WAIT(is_finished(loader, path));
@@ -581,7 +693,7 @@ static void test_memory(void)
     [loader want:@[files[0]]];
     WAIT(is_finished(loader, files[0]));
     size_t after = used_memory();
-    if (!CHECK(after < before + 8000000))
+    if (!CHECK(after < before + 400000000))
         fprintf(stderr, "%zu bytes before, %zu after\n", before, after);
     finish(loader);
 }
@@ -596,9 +708,11 @@ int main(int argc, char **argv)
         temp = @(argv[2]);
         test_list();
         test_links();
+        test_hidden();
         test_unicode();
         test_case();
         test_not_listed();
+        test_invalid();
 
         uploads = [NSMutableArray array];
         gate_reached = dispatch_semaphore_create(0);
@@ -607,6 +721,7 @@ int main(int argc, char **argv)
             files[n] = make_image(n + 1, 3);
         test_order();
         test_dropped();
+        test_reopened();
         test_held();
         test_many_changes();
         test_errors(argv[1]);

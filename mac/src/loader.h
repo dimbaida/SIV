@@ -36,7 +36,8 @@ extern size_t loader_upload_max;
 - (instancetype)initWithUpload:(id (^)(const struct image *img))upload
                           done:(void (^)(void))done;
 // Most important first, at most LOADER_SLOTS. Everything else is dropped.
-// Paths can be repeated, and are only the same if every character is.
+// Paths can be repeated, and are only the same if every character is. A dropped
+// path that is wanted again is read again, also if the file has changed.
 - (void)want:(NSArray<NSString *> *)paths;
 - (SivLoaded *)get:(NSString *)path; // nil if not finished yet
 @end

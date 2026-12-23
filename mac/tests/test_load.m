@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "decode.h"
 #include "decode_imageio.h"
@@ -172,6 +173,11 @@ static void test_errors(const char *temp)
     snprintf(path, sizeof(path), "%s/x.png", temp);
     CHECK(!mkdir(path, 0777));
     check_error(path, strerror(EISDIR));
+    snprintf(path, sizeof(path), "%s/pipe.png", temp);
+    CHECK(!mkfifo(path, 0666));
+    alarm(60); // ends the test if this waits for something to read
+    check_error(path, "not a regular file");
+    alarm(0);
 }
 
 // Complete except for the pixels, which must not be needed for this.

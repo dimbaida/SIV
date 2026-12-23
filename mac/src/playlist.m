@@ -1,43 +1,56 @@
+#include <limits.h>
 #include <stdbool.h>
+#include <sys/attr.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "image.h"
 #include "playlist.h"
 
-// Finds the name of path in its folder dir. Returns nil if it isn't listed.
-static NSString *find_name(NSArray<NSString *> *names, NSString *dir,
-                           NSString *path)
+// The name on disk. Returns nil if there is no such file.
+static NSString *real_name(NSString *path)
+{
+    struct attrlist want = {
+        .bitmapcount = ATTR_BIT_MAP_COUNT,
+        .commonattr = ATTR_CMN_NAME,
+    };
+    struct {
+        uint32_t size;
+        attrreference_t name;
+        char text[1024];
+    } res;
+    char str[PATH_MAX];
+    if (![path getFileSystemRepresentation:str maxLength:sizeof(str)] ||
+        getattrlist(str, &want, &res, sizeof(res), FSOPT_NOFOLLOW))
+        return nil;
+    return @((char *)&res.name + res.name.attr_dataoffset);
+}
+
+// Finds the name of path in its folder. Returns nil if it isn't listed.
+static NSString *find_name(NSArray<NSString *> *names, NSString *path)
 {
     NSString *file = path.lastPathComponent;
     if ([names containsObject:file])
         return file;
-
-    // Whether case and Unicode form matter depends on the volume. If they
-    // don't, both paths are the same file.
-    struct stat want, st;
-    if (lstat(path.fileSystemRepresentation, &want))
-        return nil;
-    for (NSString *name in names) {
-        if ([name compare:file options:NSCaseInsensitiveSearch])
-            continue;
-        NSString *other = [dir stringByAppendingPathComponent:name];
-        if (!lstat(other.fileSystemRepresentation, &st) &&
-            st.st_dev == want.st_dev && st.st_ino == want.st_ino)
-            return name;
-    }
-    return nil;
+    // Which names are the same depends on the volume, so ask it.
+    file = real_name(path);
+    return file && [names containsObject:file] ? file : nil;
 }
 
 static bool is_listed(NSString *dir, NSString *name)
 {
-    if ([name hasPrefix:@"."])
-        return false;
     NSString *path = [dir stringByAppendingPathComponent:name];
-    const char *str = path.fileSystemRepresentation;
+    char str[PATH_MAX];
     struct stat st;
-    // Asking about the file is slow, so last. Follows symbolic links.
-    return image_format(str) != FORMAT_NONE && !stat(str, &st) &&
-           S_ISREG(st.st_mode);
+    // Asking about the file is slow, so last.
+    if ([name hasPrefix:@"."] ||
+        ![path getFileSystemRepresentation:str maxLength:sizeof(str)] ||
+        image_format(str) == FORMAT_NONE || lstat(str, &st) ||
+        (st.st_flags & UF_HIDDEN))
+        return false;
+    if (S_ISLNK(st.st_mode) && stat(str, &st))
+        return false;
+    return S_ISREG(st.st_mode);
 }
 
 @implementation SivPlaylist {
@@ -58,7 +71,7 @@ static bool is_listed(NSString *dir, NSString *name)
         NSArray<NSString *> *all = [NSFileManager.defaultManager
             contentsOfDirectoryAtPath:dir
                                 error:nil];
-        NSString *opened = find_name(all, dir, path);
+        NSString *opened = find_name(all, path);
         NSMutableArray<NSString *> *names = [NSMutableArray array];
         for (NSString *name in all) {
             if (![name isEqualToString:opened] && is_listed(dir, name))
@@ -80,7 +93,8 @@ static bool is_listed(NSString *dir, NSString *name)
     int n = self.pos + offset;
     if (n < 0 || n >= self.count)
         return nil;
-    return [_dir stringByAppendingPathComponent:_names[n]];
+    // nil if there is a NUL in the name. Then loading has to show an error.
+    return [_dir stringByAppendingPathComponent:_names[n]] ?: _names[n];
 }
 
 @end

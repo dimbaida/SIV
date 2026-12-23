@@ -1,3 +1,5 @@
+#include <limits.h>
+
 #include "image_load.h"
 #include "loader.h"
 
@@ -35,6 +37,10 @@ size_t loader_upload_max = (size_t)512 << 20;
     // --- protected by _lock
     NSString *_paths[LOADER_SLOTS]; // by priority
     SivLoaded *_results[LOADER_SLOTS]; // nil if not finished
+    // New whenever a path is newly wanted. The file can have changed since it
+    // was wanted before, so what was loaded for another number is too old.
+    uint64_t _numbers[LOADER_SLOTS];
+    uint64_t _last_number;
     NSMutableArray<SivLoaded *> *_trash;
 }
 
@@ -64,7 +70,7 @@ size_t loader_upload_max = (size_t)512 << 20;
     return self;
 }
 
-// Call these two with the lock held.
+// Call these three with the lock held.
 - (int)find:(NSString *)path
 {
     for (int n = 0; n < LOADER_SLOTS; n++) {
@@ -74,28 +80,42 @@ size_t loader_upload_max = (size_t)512 << 20;
     return -1;
 }
 
-- (NSString *)nextJob
+- (int)findNumber:(uint64_t)number
+{
+    for (int n = 0; n < LOADER_SLOTS; n++) {
+        if (_paths[n] && _numbers[n] == number)
+            return n;
+    }
+    return -1;
+}
+
+- (int)nextJob
 {
     for (int n = 0; n < LOADER_SLOTS; n++) {
         if (_paths[n] && !_results[n])
-            return _paths[n];
+            return n;
     }
-    return nil;
+    return -1;
 }
 
 // Waits for one thing to do and does it. Nothing may be held while waiting, or
 // it couldn't be freed.
 - (void)work
 {
+    int job;
     NSString *path = nil;
+    uint64_t number = 0;
     NSMutableArray<SivLoaded *> *trash = nil;
 
     [_lock lock];
-    while (!_trash.count && !(path = [self nextJob]))
+    while ((job = [self nextJob]) < 0 && !_trash.count)
         [_lock wait];
     if (_trash.count) {
         trash = _trash;
         _trash = [[NSMutableArray alloc] init];
+    } else {
+        path = _paths[job];
+        number = _numbers[job];
     }
     [_lock unlock];
 
@@ -103,19 +123,20 @@ size_t loader_upload_max = (size_t)512 << 20;
     if (trash)
         [trash removeAllObjects];
     else
-        [self load:path];
+        [self load:path number:number];
 }
 
-- (void)load:(NSString *)path
+- (void)load:(NSString *)path number:(uint64_t)number
 {
-    char err[256] = "";
-    bool converted;
-    struct image *img = image_load(path.fileSystemRepresentation, &converted,
-                                   err, sizeof(err));
+    char str[PATH_MAX], err[256] = "invalid path";
+    bool converted = false;
+    struct image *img = NULL;
+    if ([path getFileSystemRepresentation:str maxLength:sizeof(str)])
+        img = image_load(str, &converted, err, sizeof(err));
 
     // Can be dropped at any time while unlocked.
     [_lock lock];
-    bool wanted = [self find:path] >= 0;
+    bool wanted = [self findNumber:number] >= 0;
     [_lock unlock];
 
     id texture = nil;
@@ -129,7 +150,7 @@ size_t loader_upload_max = (size_t)512 << 20;
                   err:img ? nil : @(err)];
 
     [_lock lock];
-    int n = [self find:path];
+    int n = [self findNumber:number];
     if (n >= 0) {
         _results[n] = res;
         dispatch_async(dispatch_get_main_queue(), _done);
@@ -151,11 +172,15 @@ size_t loader_upload_max = (size_t)512 << 20;
 
     [_lock lock];
     SivLoaded *results[LOADER_SLOTS] = {nil};
+    uint64_t numbers[LOADER_SLOTS] = {0};
     for (int n = 0; n < count; n++) {
         int old = [self find:new_paths[n]];
         if (old >= 0) {
             results[n] = _results[old];
             _results[old] = nil;
+            numbers[n] = _numbers[old];
+        } else {
+            numbers[n] = ++_last_number;
         }
     }
     for (int n = 0; n < LOADER_SLOTS; n++) {
@@ -163,6 +188,7 @@ size_t loader_upload_max = (size_t)512 << 20;
             [_trash addObject:_results[n]];
         _paths[n] = new_paths[n];
         _results[n] = results[n];
+        _numbers[n] = numbers[n];
     }
     [_lock signal];
     [_lock unlock];

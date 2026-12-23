@@ -19,7 +19,7 @@ extern size_t loader_upload_max;
 @interface SivLoaded : NSObject
 @property(readonly) const struct image *img; // NULL if loading failed
 @property(readonly) id texture; // nil if too large to hold in advance
-@property(readonly) bool converted;
+@property(readonly) NSString *note; // see image_load(), can be nil
 @property(readonly) NSString *err; // nil if img isn't NULL
 @end
 

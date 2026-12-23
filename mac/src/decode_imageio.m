@@ -242,9 +242,7 @@ static struct image *load_palette(CGImageRef src, NSData *data,
 }
 
 // Why the values of a TIFF would be wrong, or NULL if they are right. ImageIO
-// reports none of this. info is NULL if it can't be read. Then only float
-// values without alpha are certain: integers could be signed, alpha could be
-// stored separately, and colors could be from a palette.
+// reports none of this. info is NULL if it can't be read.
 static const char *tiff_problem(const struct tiff_info *info, CGImageRef src)
 {
     static const char unknown[] = "not a supported pixel layout";
@@ -255,10 +253,8 @@ static const char *tiff_problem(const struct tiff_info *info, CGImageRef src)
     CGColorSpaceModel model = CGColorSpaceGetModel(CGImageGetColorSpace(src));
     bool gray = model == kCGColorSpaceModelMonochrome;
     bool rgb = model == kCGColorSpaceModelRGB;
-    if (!info) {
-        return is_float && !has_alpha && (gray || rgb) ? NULL :
-               "the directory of the TIFF is damaged or unusual";
-    }
+    if (!info)
+        return "the directory of the TIFF is damaged or unusual";
 
     if (info->sample_format == 2)
         return "signed values aren't supported";
@@ -284,9 +280,13 @@ static const char *tiff_problem(const struct tiff_info *info, CGImageRef src)
     // It returns 255 or NaN instead of alpha.
     if (info->separate && (extra > 0 || has_alpha))
         return "alpha stored separately from the colors isn't supported";
-    // Of several extra values, it isn't known which one it returns.
-    if (extra < 0 || (extra > 1 && has_alpha) ||
-        (info->has_alpha && !has_alpha))
+    // With several extra values, it returns black or mixes up the pixels. Only
+    // this is right, except that it leaves out all but the first one. A single
+    // one is always right. It becomes alpha, even if it isn't marked as that.
+    if (extra > 1 && !(kind == 2 && info->bits == 8 && info->alpha_first &&
+                       has_alpha))
+        return "the TIFF has extra channels that macOS can't read correctly";
+    if (extra < 0 || (info->has_alpha && !has_alpha))
         return unknown;
     // It mixes up signed and unsigned values of a and b.
     if (info->separate && model == kCGColorSpaceModelLab)
@@ -387,9 +387,10 @@ static struct image *convert(CGImageRef src, NSData *data, char *err,
     return img;
 }
 
-static struct image *decode(NSData *file, bool *converted, char *err,
+static struct image *decode(NSData *file, const char **note, char *err,
                             size_t err_len)
 {
+    NS_VALID_UNTIL_END_OF_SCOPE
     NSDictionary *options = @{
         (id)kCGImageSourceShouldAllowFloat: @YES,
         (id)kCGImageSourceShouldCache: @NO,
@@ -449,6 +450,8 @@ static struct image *decode(NSData *file, bool *converted, char *err,
         const char *problem = tiff_problem(tiff, src);
         if (problem)
             return fail(problem, err, err_len);
+        if (info.samples > (int)CGColorSpaceGetNumberOfComponents(space) + 1)
+            *note = "more channels not shown";
     }
 
     struct image *img;
@@ -476,7 +479,7 @@ static struct image *decode(NSData *file, bool *converted, char *err,
         img = convert(src, data, err, err_len);
         if (!img)
             return NULL;
-        *converted = true;
+        *note = "converted to RGB";
     }
 
     // If all pixels of a PNG with 8 bits are transparent, ImageIO returns black
@@ -496,10 +499,10 @@ static struct image *decode(NSData *file, bool *converted, char *err,
     return img;
 }
 
-struct image *decode_imageio(const void *data, size_t size, bool *converted,
+struct image *decode_imageio(const void *data, size_t size, const char **note,
                              char *err, size_t err_len)
 {
-    *converted = false;
+    *note = NULL;
     if (png_is_cut_off(data, size))
         return fail("the file is cut off", err, err_len);
     // Nothing may use data after this returns.
@@ -507,6 +510,6 @@ struct image *decode_imageio(const void *data, size_t size, bool *converted,
         NSData *file = [[NSData alloc] initWithBytesNoCopy:(void *)data
                                                     length:size
                                               freeWhenDone:NO];
-        return decode(file, converted, err, err_len);
+        return decode(file, note, err, err_len);
     }
 }

@@ -30,19 +30,23 @@ static bool check(bool ok, const char *text, int line)
 static const struct {
     const char *name;
     int bits, samples, photometric, sample_format;
-    bool separate, has_alpha;
+    bool separate, has_alpha, alpha_first;
     int colors;
 } files[] = {
-    {"u8_straight.tif", 8, 4, 2, 1, false, true, 0},
-    {"u16_be.tif", 16, 3, 2, 1, false, false, 0},
-    {"f32_premul.tif", 32, 4, 2, 3, false, true, 0},
-    {"signed.tif", 8, 3, 2, 2, false, false, 0},
-    {"white0_alpha.tif", 8, 2, 0, 1, false, true, 0},
-    {"planar_rgb.tif", 8, 3, 2, 1, true, false, 0},
-    {"planar_rgba.tif", 8, 4, 2, 1, true, true, 0},
-    {"cmyk.tif", 8, 4, 5, 1, false, false, 0},
-    {"palette257.tif", 4, 1, 3, 1, false, false, 16},
-    {"palette_big.tif", 4, 1, 3, 1, false, false, 16},
+    {"u8_straight.tif", 8, 4, 2, 1, false, true, true, 0},
+    {"u16_be.tif", 16, 3, 2, 1, false, false, false, 0},
+    {"f32_premul.tif", 32, 4, 2, 3, false, true, true, 0},
+    {"signed.tif", 8, 3, 2, 2, false, false, false, 0},
+    {"white0_alpha.tif", 8, 2, 0, 1, false, true, true, 0},
+    {"planar_rgb.tif", 8, 3, 2, 1, true, false, false, 0},
+    {"planar_rgba.tif", 8, 4, 2, 1, true, true, true, 0},
+    {"cmyk.tif", 8, 4, 5, 1, false, false, false, 0},
+    {"palette257.tif", 4, 1, 3, 1, false, false, false, 16},
+    {"palette_big.tif", 4, 1, 3, 1, false, false, false, 16},
+    {"extra2_alpha.tif", 8, 5, 2, 1, false, true, true, 0},
+    {"extra2_second.tif", 8, 5, 2, 1, false, true, false, 0},
+    {"extra_empty.tif", 8, 3, 2, 1, false, false, false, 0},
+    {"rgb_colormap.tif", 8, 3, 2, 1, false, false, false, 0},
 };
 
 static void test_info(size_t n, const void *data, size_t size)
@@ -57,6 +61,7 @@ static void test_info(size_t n, const void *data, size_t size)
     CHECK(info.sample_format == files[n].sample_format);
     CHECK(info.separate == files[n].separate);
     CHECK(info.has_alpha == files[n].has_alpha);
+    CHECK(info.alpha_first == files[n].alpha_first);
     CHECK(info.colors == files[n].colors);
     // The first color, and the red of the second one.
     CHECK(!info.colors ||

@@ -297,9 +297,9 @@ static NSString *format_label(void)
     if (!s.shown)
         return @"";
     const struct image *img = s.shown.img;
-    return [NSString stringWithFormat:@"%@\n%dx%d %@%s\n%@\n%.*f%%\n%d/%d",
+    return [NSString stringWithFormat:@"%@\n%dx%d %@%@%@\n%@\n%.*f%%\n%d/%d",
                      name, img->w, img->h, depths[img->depth],
-                     s.shown.converted ? ", converted to RGB" : "",
+                     s.shown.note ? @", " : @"", s.shown.note ?: @"",
                      channels[s.channel], s.pos.zoom < 1 ? 1 : 0,
                      s.pos.zoom * 100, pos, count];
 }

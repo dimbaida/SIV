@@ -43,11 +43,13 @@ def png(w, h, bits, kind, rows, extra=b''):
 
 def tiff(w, h, bits, sample_format, data, orientation=1, photometric=2,
          samples=3, extra=None, order='<', planes=1, colors=None,
-         big=False, compression=1):
-    """extra: 1 is premultiplied alpha, 2 is straight alpha. planes: 1, or
+         big=False, compression=1, more=()):
+    """extra: what the values after the colors are, one number or a list. 1 is
+    premultiplied alpha, 2 is straight alpha, 0 is anything. planes: 1, or
     samples if data has all values of one channel after another. colors: the
     palette, all red values first. big: BigTIFF.
-    compression: how data is compressed already, 1 is not at all."""
+    compression: how data is compressed already, 1 is not at all. more: tags
+    to add, like those below."""
     SHORT, LONG = 3, 4
     tags = [
         (256, SHORT, [w]), (257, SHORT, [h]), (258, SHORT, [bits] * samples),
@@ -60,9 +62,10 @@ def tiff(w, h, bits, sample_format, data, orientation=1, photometric=2,
         tags.append((284, SHORT, [2]))
     if colors:
         tags.append((320, SHORT, colors))
-    if extra:
-        tags.append((338, SHORT, [extra]))
+    if extra is not None:
+        tags.append((338, SHORT, extra if isinstance(extra, list) else [extra]))
     tags.append((339, SHORT, [sample_format] * samples))
+    tags = sorted(tags + list(more), key=lambda tag: tag[0])
 
     # Values that don't fit into their entry follow the tags, then the pixels.
     # BigTIFF has 64 bits for positions, counts and values.

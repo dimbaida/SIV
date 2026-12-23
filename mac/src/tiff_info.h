@@ -14,7 +14,8 @@ struct tiff_info {
     int sample_format; // 1: unsigned, 2: signed, 3: float, 0 if they differ
     bool separate;     // each channel in a plane of its own
     bool has_alpha;    // a value is marked as alpha
-    int colors;        // in the palette, 0 without one
+    bool alpha_first;  // the first one after the colors is
+    int colors;        // in the palette, 0 if photometric isn't 3
     uint16_t palette[3][256];
 };
 

@@ -142,11 +142,16 @@ expect('clear_trns.png', 'B', [[px + (0,) for px in row] for row in rows])
 
 # TIFF.
 
-def add_tiff(name, kind, rows, extra=None, order='<'):
+def add_tiff(name, kind, rows, extra=None, order='<', error=None, **more):
+    """error: for files that can't be shown."""
     data = b''.join(pack(kind, rows, order))
     write(name, tiff(W, H, 8 * struct.calcsize(kind), 3 if kind in 'ef' else 1,
-                     data, samples=len(rows[0][0]), extra=extra, order=order))
-    expect(name, kind, rows)
+                     data, samples=len(rows[0][0]), extra=extra, order=order,
+                     **more))
+    if error:
+        expected[name] = 'error: ' + error
+    else:
+        expect(name, kind, rows)
 
 
 PREMULTIPLIED, STRAIGHT = 1, 2
@@ -161,6 +166,37 @@ floats[4][6] = (1000.0, -1000.0, 2.0 ** -20, 1.0)
 add_tiff('f16.tif', 'e', pick(floats, 0, 1, 2))
 add_tiff('f32a.tif', 'f', floats, STRAIGHT)
 add_tiff('f32_premul.tif', 'f', floats, PREMULTIPLIED)
+
+# One value after the colors is shown as alpha, also if it isn't marked as that.
+for name, kind, func in (('8', 'B', color), ('16', 'H', color16),
+                         ('f32', 'f', color_float)):
+    rows = grid(W, H, func)
+    add_tiff('extra_gray%s.tif' % name, kind, pick(rows, 0, 3), 0,
+             photometric=1)
+    add_tiff('extra_rgb%s.tif' % name, kind, rows)
+
+# With more values, ImageIO returns black, mixes up the pixels or drops alpha.
+error = "the TIFF has extra channels that macOS can't read correctly"
+add_tiff('extra2_gray8.tif', 'B', pick(u8, 0, 1, 2), [0, 0], photometric=1,
+         error=error)
+add_tiff('extra2_rgb8.tif', 'B', pick(u8, 0, 1, 2, 3, 0), [0, 0], error=error)
+add_tiff('extra2_rgb16.tif', 'H', pick(u16, 0, 1, 2, 3, 0), [0, 0], error=error)
+add_tiff('extra2_second.tif', 'B', pick(u8, 0, 1, 2, 0, 3), [0, STRAIGHT],
+         error=error)
+add_tiff('extra2_f16.tif', 'e', pick(floats, 0, 1, 2, 3, 0), error=error)
+add_tiff('extra2_cmyk.tif', 'B', pick(u8, 0, 1, 2, 3, 0, 1), photometric=5,
+         error=error)
+# Only this is right, but without the last value.
+add_tiff('extra2_alpha.tif', 'B', pick(u8, 0, 1, 2, 3, 0), [STRAIGHT, 0])
+expect('extra2_alpha.tif', 'B', u8)
+# Contains a tag twice, so it isn't certain which one counts. ImageIO returns
+# black.
+add_tiff('tag_twice.tif', 'f', pick(floats, 0, 1, 2, 3, 0), [0, 0],
+         more=[(259, 3, [1])],
+         error='the directory of the TIFF is damaged or unusual')
+# Both tags mean nothing here.
+add_tiff('extra_empty.tif', 'B', pick(u8, 0, 1, 2), [])
+add_tiff('rgb_colormap.tif', 'B', pick(u8, 0, 1, 2), colors=[0, 65535])
 
 # 0 is white, like in scans of text.
 gray = pick(u8, 0)

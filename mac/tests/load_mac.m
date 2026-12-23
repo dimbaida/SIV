@@ -5,6 +5,6 @@
 
 struct image *test_load(const char *path, char *err, size_t err_len)
 {
-    bool converted;
-    return image_load(path, &converted, err, err_len);
+    const char *note;
+    return image_load(path, &note, err, err_len);
 }

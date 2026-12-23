@@ -9,14 +9,14 @@ size_t loader_upload_max = (size_t)512 << 20;
 
 - (instancetype)initWithImage:(struct image *)img
                       texture:(id)texture
-                    converted:(bool)converted
+                         note:(const char *)note
                           err:(NSString *)err
 {
     self = [super init];
     if (self) {
         _img = img;
         _texture = texture;
-        _converted = converted;
+        _note = note ? @(note) : nil;
         _err = err;
     }
     return self;
@@ -129,10 +129,10 @@ size_t loader_upload_max = (size_t)512 << 20;
 - (void)load:(NSString *)path number:(uint64_t)number
 {
     char str[PATH_MAX], err[256] = "invalid path";
-    bool converted = false;
+    const char *note = NULL;
     struct image *img = NULL;
     if ([path getFileSystemRepresentation:str maxLength:sizeof(str)])
-        img = image_load(str, &converted, err, sizeof(err));
+        img = image_load(str, &note, err, sizeof(err));
 
     // Can be dropped at any time while unlocked.
     [_lock lock];
@@ -146,7 +146,7 @@ size_t loader_upload_max = (size_t)512 << 20;
     SivLoaded *res = [[SivLoaded alloc]
         initWithImage:img
               texture:texture
-            converted:converted
+                 note:note
                   err:img ? nil : @(err)];
 
     [_lock lock];

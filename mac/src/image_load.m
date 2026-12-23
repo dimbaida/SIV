@@ -58,10 +58,10 @@ fail:
     return NULL;
 }
 
-struct image *image_load(const char *path, bool *converted, char *err,
+struct image *image_load(const char *path, const char **note, char *err,
                          size_t err_len)
 {
-    *converted = false;
+    *note = NULL;
     size_t size;
     void *data = read_file(path, &size, err, err_len);
     if (!data)
@@ -76,7 +76,7 @@ struct image *image_load(const char *path, bool *converted, char *err,
             int threads = (int)NSProcessInfo.processInfo.activeProcessorCount;
             img = decode_image(format, data, size, threads, err, err_len);
         } else {
-            img = decode_imageio(data, size, converted, err, err_len);
+            img = decode_imageio(data, size, note, err, err_len);
         }
     }
     free(data);

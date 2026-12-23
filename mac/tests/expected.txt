@@ -3,6 +3,20 @@ clear_damaged.png error: damaged, or not a supported kind of image
 clear_palette.png 7x5 u8 d60d28651825dcdc
 clear_rgba.png 7x5 u8 0884d50ef75c6daf
 clear_trns.png 7x5 u8 ec2134ca256ae693
+extra2_alpha.tif 7x5 u8 57e9d05405a3cf60
+extra2_cmyk.tif error: the TIFF has extra channels that macOS can't read correctly
+extra2_f16.tif error: the TIFF has extra channels that macOS can't read correctly
+extra2_gray8.tif error: the TIFF has extra channels that macOS can't read correctly
+extra2_rgb16.tif error: the TIFF has extra channels that macOS can't read correctly
+extra2_rgb8.tif error: the TIFF has extra channels that macOS can't read correctly
+extra2_second.tif error: the TIFF has extra channels that macOS can't read correctly
+extra_empty.tif 7x5 u8 3eddcc67fbd4f85a
+extra_gray16.tif 7x5 u16 5db31a5f9b6232b8
+extra_gray8.tif 7x5 u8 10d5b265204e71b7
+extra_grayf32.tif 7x5 f32 78a9a72fb40698ea
+extra_rgb16.tif 7x5 u16 4cdeee0cc1325fdd
+extra_rgb8.tif 7x5 u8 57e9d05405a3cf60
+extra_rgbf32.tif 7x5 f32 c8e18dceb83a2a26
 f16.tif 7x5 f16 b003d69afd4604c6
 f32_premul.tif 7x5 f32 e519f7acbc2c06dd
 f32a.tif 7x5 f32 e519f7acbc2c06dd
@@ -25,8 +39,10 @@ rgb16.png 7x5 u16 8b81ada56ed51e6b
 rgb8.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_gamma.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_trns.png 7x5 u8 edfb69e6c729a65a
+rgb_colormap.tif 7x5 u8 3eddcc67fbd4f85a
 rgbx.bmp 7x5 u8 3eddcc67fbd4f85a
 signed.tif error: signed values aren't supported
+tag_twice.tif error: the directory of the TIFF is damaged or unusual
 u10.tif error: macOS can't read 10 bits per channel correctly
 u16_be.tif 7x5 u16 8b81ada56ed51e6b
 u8_premul.tif 7x5 u8 57e9d05405a3cf60

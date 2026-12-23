@@ -105,6 +105,8 @@ static bool find_fields(const struct reader *r, struct field *fields)
         int bytes = type == 1 ? 1 : type == 3 ? 2 : type == 4 ? 4 :
                     type == 16 && big ? 8 : 0;
         uint64_t count = get(r, pos + 4, wide);
+        if (n == EXTRA && !count)
+            continue; // the same as without the tag
         if (!bytes || !count || count > r->size / bytes)
             return false;
         // Few values are in the entry itself.
@@ -150,12 +152,15 @@ bool tiff_info_read(const void *data, size_t size, struct tiff_info *info)
 
     for (size_t n = 0; n < fields[EXTRA].count; n++) {
         uint64_t extra = value(&r, &fields[EXTRA], n);
-        info->has_alpha |= extra == 1 || extra == 2;
+        bool alpha = extra == 1 || extra == 2;
+        info->has_alpha |= alpha;
+        info->alpha_first |= alpha && n == 0;
     }
 
-    // All red values, then all green and blue ones.
+    // All red values, then all green and blue ones. Other images can have one
+    // too, which means nothing.
     const struct field *map = &fields[COLOR_MAP];
-    if (map->count) {
+    if (info->photometric == 3 && map->count) {
         size_t colors = map->count / 3;
         if (map->bytes != 2 || map->count % 3 || colors > 256)
             return false;

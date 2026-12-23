@@ -619,8 +619,8 @@ static void test_errors(const char *samples)
     [loader want:@[cmyk, rgb]];
     WAIT(is_finished(loader, rgb));
     @autoreleasepool {
-        CHECK([loader get:cmyk].img && [loader get:cmyk].converted);
-        CHECK([loader get:rgb].img && ![loader get:rgb].converted);
+        CHECK([loader get:cmyk].img && [loader get:cmyk].note.length > 0);
+        CHECK([loader get:rgb].img && ![loader get:rgb].note);
     }
     CHECK(take_done() == 2);
 

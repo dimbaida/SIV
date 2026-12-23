@@ -36,11 +36,11 @@ static bool check(bool ok, const char *text, int line)
 }
 
 static struct image *load_sample(const char *dir, const char *name,
-                                 bool *converted)
+                                 const char **note)
 {
     char path[1024], err[256] = "";
     snprintf(path, sizeof(path), "%s/%s", dir, name);
-    struct image *img = image_load(path, converted, err, sizeof(err));
+    struct image *img = image_load(path, note, err, sizeof(err));
     if (!CHECK(img))
         fprintf(stderr, "%s: %s\n", path, err);
     return img;
@@ -53,38 +53,37 @@ static bool same_pixels(const struct image *a, const struct image *b)
                    (size_t)a->w * a->h * image_pixel_size(a));
 }
 
-// See expected.txt.
-static bool is_refused(const char *name)
+// Only some files are not exactly as stored. This has to be in the label.
+static void test_notes(const char *dir)
 {
-    static const char *const names[] = {
-        "clear_damaged.png", "planar_rgba.tif", "signed.tif", "u10.tif",
-        "ycbcr.tif",
+    static const struct {
+        const char *name, *note;
+    } notes[] = {
+        {"cmyk.tif", "converted to RGB"}, {"lab.tif", "converted to RGB"},
+        {"extra2_alpha.tif", "more channels not shown"},
     };
-    for (size_t n = 0; n < COUNT(names); n++) {
-        if (!strcmp(name, names[n]))
-            return true;
-    }
-    return false;
-}
-
-// Only files that aren't RGB or gray are converted.
-static void test_converted(const char *dir)
-{
-    int count = 0;
+    size_t count = 0;
     DIR *d = opendir(dir);
     if (!CHECK(d))
         return;
     for (struct dirent *entry; (entry = readdir(d));) {
-        const char *name = entry->d_name;
-        if (name[0] == '.' || is_refused(name))
+        const char *name = entry->d_name, *want = NULL, *note = "none yet";
+        if (name[0] == '.')
             continue;
-        bool want = !strcmp(name, "cmyk.tif") || !strcmp(name, "lab.tif");
-        bool converted = !want;
-        struct image *img = load_sample(dir, name, &converted);
-        if (!CHECK(converted == want))
+        for (size_t n = 0; n < COUNT(notes); n++) {
+            if (!strcmp(name, notes[n].name))
+                want = notes[n].note;
+        }
+        // Whether it has to be an error is in expected.txt.
+        char path[1024], err[256];
+        snprintf(path, sizeof(path), "%s/%s", dir, name);
+        struct image *img = image_load(path, &note, err, sizeof(err));
+        if (!img)
+            continue;
+        if (!CHECK(want ? note && !strcmp(note, want) : !note))
             fprintf(stderr, "%s\n", name);
-        count += want;
-        if (img && want) {
+        count += want != NULL;
+        if (want && !strcmp(want, "converted to RGB")) {
             const uint8_t *p = img->pixels;
             bool opaque = true, different = false;
             CHECK(img->w == 7 && img->h == 5 && img->depth == DEPTH_U8);
@@ -98,7 +97,7 @@ static void test_converted(const char *dir)
         image_free(img);
     }
     closedir(d);
-    CHECK(count == 2);
+    CHECK(count == COUNT(notes));
 }
 
 static bool is_color(const struct image *img, int x, int y,
@@ -114,9 +113,9 @@ static bool is_color(const struct image *img, int x, int y,
 static void test_jpg(const char *dir)
 {
     static const int left[3] = {200, 40, 90}, right[3] = {30, 120, 220};
-    bool converted;
-    struct image *flat = load_sample(dir, "flat.jpg", &converted);
-    struct image *turned = load_sample(dir, "flat_rot6.jpg", &converted);
+    const char *note;
+    struct image *flat = load_sample(dir, "flat.jpg", &note);
+    struct image *turned = load_sample(dir, "flat_rot6.jpg", &note);
     if (flat && CHECK(flat->w == 16 && flat->h == 8 &&
                       flat->depth == DEPTH_U8)) {
         bool same = true;
@@ -148,8 +147,8 @@ static void write_file(const char *path, const void *data, size_t size)
 static void check_error(const char *path, const char *want)
 {
     char err[256] = "";
-    bool converted;
-    struct image *img = image_load(path, &converted, err, sizeof(err));
+    const char *note;
+    struct image *img = image_load(path, &note, err, sizeof(err));
     CHECK(!img);
     if (!CHECK(!strcmp(err, want)))
         fprintf(stderr, "%s: %s\n", path, err);
@@ -189,8 +188,8 @@ static void test_too_large(void)
         "\0\0\0\0IDAT\x35\xaf\x06\x1e"
         "\0\0\0\0IEND\xae\x42\x60\x82";
     char err[256] = "";
-    bool converted;
-    struct image *img = decode_imageio(png, sizeof(png) - 1, &converted, err,
+    const char *note;
+    struct image *img = decode_imageio(png, sizeof(png) - 1, &note, err,
                                        sizeof(err));
     CHECK(!img);
     if (!CHECK(!strcmp(err, "16385x1 is too large, the limit is 16384x16384")))
@@ -202,9 +201,9 @@ static void test_too_large(void)
 static void test_unusual_files(const char *dir, const char *temp)
 {
     char path[1024], err[256] = "";
-    bool converted;
+    const char *note;
     size_t size;
-    struct image *want = load_sample(dir, "rgb8.png", &converted);
+    struct image *want = load_sample(dir, "rgb8.png", &note);
     snprintf(path, sizeof(path), "%s/rgb8.png", dir);
     char *data = test_read_file(path, &size);
     char *longer = calloc(1, size + 100);
@@ -218,7 +217,7 @@ static void test_unusual_files(const char *dir, const char *temp)
     for (size_t n = 0; n < COUNT(names); n++) {
         snprintf(path, sizeof(path), "%s/%s", temp, names[n]);
         write_file(path, longer, n ? size : size + 100);
-        struct image *img = image_load(path, &converted, err, sizeof(err));
+        struct image *img = image_load(path, &note, err, sizeof(err));
         if (!CHECK(same_pixels(img, want)))
             fprintf(stderr, "%s: %s\n", path, err);
         image_free(img);
@@ -239,7 +238,7 @@ static void test_core_formats(const char *dir)
     };
     for (size_t n = 0; n < COUNT(names); n++) {
         char path[1024], want_err[256] = "", err[256] = "";
-        bool converted = true;
+        const char *note = "none yet";
         size_t size;
         snprintf(path, sizeof(path), "%s/%s", dir, names[n]);
         void *data = test_read_file(path, &size);
@@ -247,9 +246,9 @@ static void test_core_formats(const char *dir)
             continue;
         struct image *want = decode_image(image_format(path), data, size, 4,
                                           want_err, sizeof(want_err));
-        struct image *img = image_load(path, &converted, err, sizeof(err));
+        struct image *img = image_load(path, &note, err, sizeof(err));
         bool ok = want ? same_pixels(img, want) : !img && err[0];
-        if (!CHECK(ok && !strcmp(err, want_err) && !converted))
+        if (!CHECK(ok && !strcmp(err, want_err) && !note))
             fprintf(stderr, "%s: %s\n", path, err);
         image_free(img);
         image_free(want);
@@ -274,14 +273,14 @@ static void test_cut_off(const char *dir, const char *name)
     // seen.
     for (size_t len = 0; len < size; len++) {
         char err[256] = "";
-        bool converted;
+        const char *note;
         char *copy = malloc(len);
         if (!CHECK(copy))
             break;
         memcpy(copy, data, len);
         printf("cut off after %zu:", len);
         fflush(stdout);
-        struct image *img = decode_imageio(copy, len, &converted, err,
+        struct image *img = decode_imageio(copy, len, &note, err,
                                            sizeof(err));
         free(copy);
         if (img) {
@@ -307,7 +306,7 @@ int main(int argc, char **argv)
     if (argc == 3) {
         test_cut_off(argv[1], argv[2]);
     } else if (argc == 4) {
-        test_converted(argv[1]);
+        test_notes(argv[1]);
         test_jpg(argv[1]);
         test_errors(argv[3]);
         test_too_large();

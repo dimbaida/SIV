@@ -32,6 +32,10 @@ clang $CFLAGS -Wl,-dead_strip -o $APP/Contents/MacOS/siv $DIR/obj/*.o \
 # Without extended attributes, because they can't be signed.
 cp -X mac/Info.plist $APP/Contents/
 cp -X mac/siv.icns mac/src/shader.metal $APP/Contents/Resources/
+# Both have to come with the app. zstd is a part of tinyexr.
+cp -X third_party/tinyexr/LICENSE "$APP/Contents/Resources/tinyexr LICENSE.txt"
+cp -X third_party/tinyexr/deps/zstd/LICENSE \
+    "$APP/Contents/Resources/zstd LICENSE.txt"
 codesign -f -s - $APP
 mv $APP siv.app
 echo "Built siv.app"

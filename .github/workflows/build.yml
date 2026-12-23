@@ -63,6 +63,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: siv checkout
+      - name: Build
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GITHUB_WORKSPACE/siv checkout/mac/build.sh"
+          cd "$GITHUB_WORKSPACE/siv checkout"
+          codesign --verify --strict --verbose siv.app
+          archs=$(lipo -archs siv.app/Contents/MacOS/siv)
+          echo "$archs"
+          [ "$archs" = arm64 ]
+          # Artifacts lose permissions, but not inside of another zip.
+          ditto -c -k --keepParent siv.app siv-mac.zip
       - name: Test
         working-directory: ${{ runner.temp }}
         run: '"$GITHUB_WORKSPACE/siv checkout/tests/run.sh"'
@@ -76,3 +87,14 @@ jobs:
           path: |
             siv checkout/build/mac/tests/*.txt
             siv checkout/build/mac/app-tests/*.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: siv-mac
+          path: siv checkout/siv-mac.zip
+          if-no-files-found: error
+      - name: Code that doesn't compile has to fail
+        working-directory: siv checkout
+        run: |
+          echo "#error test" >mac/src/broken.m
+          if mac/build.sh; then exit 1; fi
+          [ ! -e siv.app ]

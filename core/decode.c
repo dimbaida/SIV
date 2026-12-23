@@ -100,7 +100,8 @@ static void copy_exr_channel(struct image *img, int c, const exr_part *part,
     int y0 = MAX(data->min_y, disp->min_y), y1 = MIN(data->max_y, disp->max_y);
     exr_pixel_type type = part->header.channels[src].pixel_type;
 
-    for (int y = y0; y <= y1; y++) {
+    // 64 bits, because y1 can be INT_MAX.
+    for (int64_t y = y0; y <= y1; y++) {
         size_t s = (size_t)(y - data->min_y) * part->width + x0 - data->min_x;
         size_t d = ((size_t)(y - disp->min_y) * img->w + x0 - disp->min_x) * 4
                    + c;
@@ -131,10 +132,11 @@ static void copy_exr_channel(struct image *img, int c, const exr_part *part,
 static void fill_exr_alpha(struct image *img, const exr_header *hdr)
 {
     const exr_box2i *data = &hdr->data_window, *disp = &hdr->display_window;
-    for (int y = MAX(data->min_y, disp->min_y);
+    // 64 bits, because a window can end at INT_MAX.
+    for (int64_t y = MAX(data->min_y, disp->min_y);
          y <= MIN(data->max_y, disp->max_y); y++)
     {
-        for (int x = MAX(data->min_x, disp->min_x);
+        for (int64_t x = MAX(data->min_x, disp->min_x);
              x <= MIN(data->max_x, disp->max_x); x++)
         {
             size_t d = ((size_t)(y - disp->min_y) * img->w + x - disp->min_x)

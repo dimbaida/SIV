@@ -5,6 +5,7 @@
 //
 // Ends with the line "passed". With damaged files, the last line shows which
 // one it was if it crashes.
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -170,6 +171,74 @@ static void test_luminance_chroma(const char *dir)
     image_free(img);
 }
 
+static int32_t get32(const char *p)
+{
+    int32_t v;
+    memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+static void move32(char *p, int offset)
+{
+    int32_t v = get32(p) + offset;
+    memcpy(p, &v, sizeof(v));
+}
+
+// Finds the value of an attribute, which follows its name, type and size.
+static char *find_attribute(char *data, size_t size, const char *name,
+                            const char *type)
+{
+    size_t name_len = strlen(name) + 1, len = name_len + strlen(type) + 1;
+    for (size_t n = 0; n + len + 4 < size; n++) {
+        if (!memcmp(data + n, name, name_len) &&
+            !strcmp(data + n + name_len, type))
+            return data + n + len + 4;
+    }
+    return NULL;
+}
+
+// The same pixels with coordinates up to the largest possible one.
+static void test_largest_coordinates(const char *dir, const char *name)
+{
+    char path[1024], err[256] = "";
+    size_t size;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    char *data = test_read_file(path, &size);
+    struct image *want = test_load(path, err, sizeof(err)), *img = NULL;
+    if (!CHECK(data && want))
+        goto done;
+
+    char *windows[] = {
+        find_attribute(data, size, "dataWindow", "box2i"),
+        find_attribute(data, size, "displayWindow", "box2i"),
+    };
+    // The last attribute. A 0 and the positions of the chunks follow.
+    char *last = find_attribute(data, size, "screenWindowWidth", "float");
+    if (!CHECK(windows[0] && windows[1] && last))
+        goto done;
+    int dx = INT_MAX - (want->w - 1), dy = INT_MAX - (want->h - 1);
+    for (int n = 0; n < 2; n++) {
+        for (int c = 0; c < 4; c++)
+            move32(windows[n] + c * 4, c & 1 ? dy : dx);
+    }
+    // Every chunk starts with its y. The first one follows the positions.
+    char *chunks = last + 5, *end = data + get32(chunks);
+    for (char *p = chunks; p < end; p += 8)
+        move32(data + get32(p), dy);
+
+    img = decode_image(FORMAT_EXR, data, size, 1, err, sizeof(err));
+    if (CHECK(img && img->w == want->w && img->h == want->h &&
+              img->depth == want->depth)) {
+        CHECK(!memcmp(img->pixels, want->pixels, (size_t)img->w * img->h *
+                                                 image_pixel_size(img)));
+    }
+
+done:
+    image_free(img);
+    image_free(want);
+    free(data);
+}
+
 // orig is NULL if the size can be different.
 static void check_damaged(enum image_format format, const void *data,
                           size_t len, const struct image *orig)
@@ -259,6 +328,8 @@ int main(int argc, char **argv)
         test_orient();
         test_check_size();
         test_luminance_chroma(argv[1]);
+        test_largest_coordinates(argv[1], "exr_none.exr");
+        test_largest_coordinates(argv[1], "exr_noalpha.exr");
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

@@ -26,6 +26,15 @@ jobs:
         shell: cmd
         working-directory: ${{ runner.temp }}
         run: call "%GITHUB_WORKSPACE%\siv checkout\win\build.bat"
+      - name: Test
+        shell: cmd
+        working-directory: ${{ runner.temp }}
+        run: call "%GITHUB_WORKSPACE%\siv checkout\tests\run.bat"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results
+          path: siv checkout/build/win/tests/*.txt
       - name: Build again, without tinyexr
         shell: cmd
         working-directory: ${{ runner.temp }}

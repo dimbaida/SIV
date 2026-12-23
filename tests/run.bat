@@ -16,8 +16,8 @@ del /q %OUT%\*.txt 2>nul
 set FLAGS=%CFLAGS% /W4 /Icore /Iwin\src /Ithird_party /Ithird_party\tinyexr\include /Fo%OUT%\
 clang-cl %FLAGS% /Fe%OUT%\dump.exe ^
     tests\dump.c tests\load_win.c core\*.c win\src\image_load.c ^
-    win\src\utf8.c win\src\histogram_run.c ^
-    build\win\exr.lib ole32.lib windowscodecs.lib || exit /b 1
+    win\src\utf8.c win\src\histogram_run.c win\src\info.c ^
+    build\win\exr.lib ole32.lib windowscodecs.lib shlwapi.lib || exit /b 1
 clang-cl %FLAGS% /Fe%OUT%\test_core.exe ^
     tests\test_core.c tests\load_core.c core\*.c build\win\exr.lib || exit /b 1
 clang-cl %FLAGS% /Fe%OUT%\test_utf8.exe ^
@@ -55,9 +55,31 @@ rem || also catches a crash, which has a negative exit code.
     exit /b 1
 )
 
+rem The information of all samples. info.txt has the files that the app reads
+rem itself, info_wic.txt those that it gives to WIC.
+set "INFO="
+set "INFO_WIC="
+for %%f in (tests\samples\* tests\info\*) do (
+    set "OWN="
+    for %%e in (.exr .hdr .tga) do if /i "%%~xf"=="%%e" set "OWN=1"
+    if defined OWN (
+        set "INFO=!INFO! %%f"
+    ) else (
+        set "INFO_WIC=!INFO_WIC! %%f"
+    )
+)
+%OUT%\dump info %INFO% >%OUT%\info.txt || (
+    echo dump info failed, info.txt ends at the file before.
+    exit /b 1
+)
+%OUT%\dump info %INFO_WIC% >%OUT%\info_wic.txt || (
+    echo dump info failed, info_wic.txt ends at the file before.
+    exit /b 1
+)
+
 rem /b also sees differences in spaces and line endings, the other one shows
 rem the lines.
-for %%t in (core histogram wic wic_histogram) do (
+for %%t in (core histogram wic wic_histogram info info_wic) do (
     fc /b %OUT%\%%t.txt tests\golden\%%t.txt >nul 2>&1 || (
         echo %OUT%\%%t.txt is not the same as tests\golden\%%t.txt:
         fc /n %OUT%\%%t.txt tests\golden\%%t.txt

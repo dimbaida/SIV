@@ -40,6 +40,13 @@ struct image *test_load(const char *path, char *err, size_t err_len)
     return img;
 }
 
+// core/ doesn't describe files yet.
+void test_info(const char *path, char *buf, size_t len)
+{
+    (void)path;
+    snprintf(buf, len, "not available");
+}
+
 // Two parts, like two threads of an app.
 bool test_histogram(struct histogram *hist, const struct image *img)
 {

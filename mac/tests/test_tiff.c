@@ -49,7 +49,7 @@ static const struct {
     {"rgb_colormap.tif", 8, 3, 2, 1, false, false, false, 0},
 };
 
-static void test_info(size_t n, const void *data, size_t size)
+static void test_sample(size_t n, const void *data, size_t size)
 {
     struct tiff_info info;
     int before = failed;
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "%s\n", path);
             return 1;
         }
-        test_info(n, data[n], sizes[n]);
+        test_sample(n, data[n], sizes[n]);
         if (!strcmp(files[n].name, "palette_big.tif"))
             test_counts(data[n], sizes[n]);
     }

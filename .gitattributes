@@ -7,5 +7,6 @@ third_party/** -text
 
 # Samples are used as they are. Results are compared byte by byte.
 tests/samples/** -text
+tests/info/** -text
 mac/tests/samples/** -text
 tests/golden/** text eol=lf

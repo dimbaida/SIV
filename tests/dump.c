@@ -1,5 +1,6 @@
-// Prints what the code returns for image files, one line per file, sorted by
-// name. The same on every system, to compare it with the files in golden/.
+// Prints what the code returns for image files, sorted by name: one line per
+// file, or for info the name and then the lines of the text. The same on every
+// system, to compare it with the files in golden/.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -75,11 +76,25 @@ static void print_histogram(const struct image *img)
            (unsigned long long)fnv1a(hist.bins, sizeof(hist.bins)));
 }
 
+static void print_info(const char *path)
+{
+    // Enough for 4096 characters in UTF-8.
+    static char text[3 * 4096];
+    test_info(path, text, sizeof(text));
+    printf("\n");
+    for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+        // The date of the file is different in every copy of the samples.
+        if (strncmp(line, "Modified", 8))
+            printf("  %s\n", line);
+    }
+}
+
 int main(int argc, char **argv)
 {
     bool histogram = argc > 1 && !strcmp(argv[1], "histogram");
-    if (argc < 3 || (!histogram && strcmp(argv[1], "images"))) {
-        fprintf(stderr, "usage: dump images|histogram FILE...\n");
+    bool info = argc > 1 && !strcmp(argv[1], "info");
+    if (argc < 3 || (!histogram && !info && strcmp(argv[1], "images"))) {
+        fprintf(stderr, "usage: dump images|histogram|info FILE...\n");
         return 1;
     }
 #ifdef _WIN32
@@ -89,6 +104,12 @@ int main(int argc, char **argv)
 
     qsort(argv + 2, argc - 2, sizeof(*argv), compare_names);
     for (int n = 2; n < argc; n++) {
+        if (info) {
+            printf("%s", base_name(argv[n]));
+            print_info(argv[n]);
+            fflush(stdout);
+            continue;
+        }
         char err[512] = "";
         struct image *img = test_load(argv[n], err, sizeof(err));
         printf("%s", base_name(argv[n]));

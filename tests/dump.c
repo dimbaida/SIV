@@ -62,6 +62,8 @@ static void print_image(const struct image *img)
 static void print_histogram(const struct image *img)
 {
     static struct histogram hist;
+    if (img->depth == DEPTH_U16)
+        *(volatile int *)NULL = 0;
     if (!test_histogram(&hist, img)) {
         printf(" error: histogram failed\n");
         return;

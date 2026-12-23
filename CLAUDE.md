@@ -5,10 +5,11 @@ Small, fast, native image viewer for checking channels and exact pixel values.
 
 ## Current state
 
-- Only the Windows app exists (Win32, Direct3D 11, WIC), in `win/`. `mac/` has
-  only a README.
+- The Windows app (Win32, Direct3D 11, WIC) is in `win/`.
+- The Mac app (Cocoa, Metal, ImageIO) is in `mac/`. It has no magnifier,
+  histogram or file information yet, and wasn't tried on macOS 14 or 15.
 - `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting and zoom.
-  The Windows app uses it, checked on a PC on 2026-12-23.
+  Both apps use it. Windows with it was checked on a PC on 2026-12-23.
 - Read `docs/superpowers/specs/2026-12-23-mac-app-design.md` before Mac work or
   moving code to `core/`.
 
@@ -18,15 +19,20 @@ Update this section when any of that changes.
 
 - Windows: run `win\build.bat`. It needs Visual Studio with "C++ Clang tools for
   Windows", and creates `siv.exe` in the repository root.
+- Mac: run `mac/build.sh`. It needs the Xcode command line tools, and creates
+  `siv.app` in the repository root.
 - tinyexr is only compiled once. Delete `build/` to redo it.
-- Tests: `tests/run.sh` on a Mac, `tests\run.bat` on Windows after
-  `win\build.bat`. GitHub runs both for every pull request.
+- Tests: `tests/run.sh` and `mac/tests/run.sh` on a Mac, `tests\run.bat` on
+  Windows after `win\build.bat`. GitHub runs all of them for every pull request.
+- If the address sanitizer doesn't work with the installed Xcode, the Mac test
+  scripts use Guard Malloc instead, and only GitHub runs the sanitizer.
 - Change `tests/golden` only when a result is meant to change, and verify the
   new values independently of the code under test.
-- A Mac can test `core/`, but can't build or run the Windows app. Say that
-  changes to it made on a Mac haven't been run.
-- No two C files in `core/` and `win/src` may have the same name, because their
-  object files share a folder.
+- A Mac can build, run and test its own app and `core/`, but can't build or run
+  the Windows app. Say that changes to it made on a Mac haven't been run.
+- Source files that are built together share a folder for their object files.
+  So no two in `core/` and `win/src`, or in `core/` and `mac/src`, may have the
+  same name, also not as `.c` and `.m`.
 
 ## Rules
 

@@ -1,6 +1,7 @@
 # SIV for Mac
 
-Status: approved on 2026-12-23. Step 1 is done, steps 2 and 3 are not started.
+Status: approved on 2026-12-23. Step 1 is done. Step 2 is done except for the
+owner's trial of the app. Step 3 is not started.
 
 ## Intent
 
@@ -53,7 +54,9 @@ On an M1 Max with macOS 26, 2026-12-23:
       decode.c/.h         EXR, HDR and TGA from memory
       histogram.c/.h      counting one band, merging
       view.c/.h           zoom steps, fitting, position
-      info.c/.h           file information that needs no system decoder
+      info.c/.h           file information that needs no system decoder.
+                          Needs another name: win/src/info.c exists, and no
+                          two C files may share one
     tests/                one C program for core/, run on both systems
     mac/
       build.sh            creates siv.app in the repository root
@@ -91,6 +94,8 @@ Same as Windows unless listed here.
 - CMYK and Lab can't be shown as stored, because SIV shows RGB. They are
   converted, and the label says "converted to RGB".
 - Images are turned upright according to their orientation tag, like on Windows.
+- A cut-off PNG is an error. Other cut-off files that ImageIO decodes can show
+  wrong pixels in the missing part, because it doesn't report them.
 - JPG values can differ from Windows by a small rounding step, because each
   system has its own decoder. There is no single right answer for JPG.
 

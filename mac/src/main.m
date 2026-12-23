@@ -37,7 +37,7 @@ static struct {
     int channel; // 0: RGB, 1-4: only R, G, B or A
 
     bool panning;
-    bool zooming; // the last scroll was one with Cmd
+    bool zooming; // Cmd was held during the current scroll gesture
     NSPoint mouse;
 } s;
 
@@ -256,18 +256,20 @@ static void on_scroll(NSEvent *event)
         return;
     }
 
+    // Once zooming, a gesture never pans, also if Cmd is released before the
+    // fingers. Otherwise the image would slide away.
     bool cmd = event.modifierFlags & NSEventModifierFlagCommand;
-    if (event.momentumPhase != NSEventPhaseNone) {
-        // Neither zoom nor pan after zooming, also if Cmd was released.
-        if (cmd || s.zooming)
-            return;
-    } else {
-        s.zooming = cmd;
+    bool momentum = event.momentumPhase != NSEventPhaseNone;
+    if (cmd) {
+        s.zooming = true;
+    } else if (event.phase & (NSEventPhaseBegan | NSEventPhaseMayBegin) ||
+               (event.phase == NSEventPhaseNone && !momentum)) {
+        s.zooming = false;
     }
-    if (!cmd) {
+    if (!s.zooming) {
         double scale = s.layer.contentsScale;
         pan(event.scrollingDeltaX * scale, y * scale);
-    } else if (y) {
+    } else if (cmd && y && !momentum) {
         set_zoom(s.pos.zoom * exp2(y / 100), p.x, p.y);
     }
 }
@@ -466,7 +468,14 @@ static NSURL *dropped_file(id<NSDraggingInfo> info)
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info
 {
-    return dropped_file(info) ? NSDragOperationGeneric : NSDragOperationNone;
+    if (!dropped_file(info))
+        return NSDragOperationNone;
+    // Never to move it, because then the source could delete the file.
+    NSDragOperation offered = info.draggingSourceOperationMask;
+    return offered & NSDragOperationCopy ? NSDragOperationCopy :
+           offered & NSDragOperationGeneric ? NSDragOperationGeneric :
+           offered & NSDragOperationLink ? NSDragOperationLink :
+                                           NSDragOperationNone;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info
@@ -564,9 +573,15 @@ static void create_menu(void)
 - (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls
 {
     (void)app;
-    open_path(urls.firstObject.path);
-    if (s.render)
-        [s.window makeKeyAndOrderFront:nil]; // could be minimized
+    for (NSURL *url in urls) {
+        // Can also be a web address.
+        if (!url.isFileURL)
+            continue;
+        open_path(url.path);
+        if (s.render)
+            [s.window makeKeyAndOrderFront:nil]; // could be minimized
+        return;
+    }
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification

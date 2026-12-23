@@ -29,5 +29,7 @@ void view_step(struct view *v, int steps, double x, double y);
 // would jump.
 void view_resize(struct view *v, int old_w, int old_h, int win_w, int win_h,
                  int img_w, int img_h);
+// The window pixel where the image is drawn from.
+void view_origin(const struct view *v, int *x, int *y);
 // The image pixel at a window pixel, which can be outside of the image.
 void view_pixel(const struct view *v, int x, int y, int *px, int *py);

@@ -44,9 +44,17 @@ void view_resize(struct view *v, int old_w, int old_h, int win_w, int win_h,
     }
 }
 
+// Whole pixels, so that 100% is exact.
+void view_origin(const struct view *v, int *x, int *y)
+{
+    *x = (int)floor(v->x + 0.5);
+    *y = (int)floor(v->y + 0.5);
+}
+
 void view_pixel(const struct view *v, int x, int y, int *px, int *py)
 {
-    // From where the image is drawn, at whole pixels.
-    *px = (int)floor((x + 0.5 - (int)floor(v->x + 0.5)) / v->zoom);
-    *py = (int)floor((y + 0.5 - (int)floor(v->y + 0.5)) / v->zoom);
+    int left, top;
+    view_origin(v, &left, &top);
+    *px = (int)floor((x + 0.5 - left) / v->zoom);
+    *py = (int)floor((y + 0.5 - top) / v->zoom);
 }

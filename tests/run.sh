@@ -4,46 +4,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-JOBS=$(sysctl -n hw.ncpu)
-CFLAGS="-std=c11 -O2 -g -ffp-contract=off"
+. mac/tools.sh
+# Third-party code has the address sanitizer too, to see errors on damaged
+# files.
+build_exr build/mac $EXR_SANITIZE
+# Also sees reading only a few bytes too far. Addresses are not aligned then,
+# which crashes the libraries of macOS, but none of them are tested here.
+GUARD=${GUARD:+$GUARD MALLOC_STRICT_SIZE=1}
+
 # The compilers run in the folder for their .o files.
 ROOT=../../..
 EXR=$ROOT/third_party/tinyexr
-
-mkdir -p build/mac/exr
-
-# The address sanitizer of older Xcode versions hangs on newer macOS, even in an
-# empty program. Guard Malloc sees less, but works.
-SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
-EXR_SANITIZE=-fsanitize=address
-GUARD=
-echo "int main(void) { return 0; }" >build/mac/empty.c
-clang $EXR_SANITIZE -o build/mac/empty build/mac/empty.c
-if ! { perl -e 'alarm 5; exec @ARGV' build/mac/empty; } 2>/dev/null; then
-    echo "The address sanitizer doesn't work here."
-    [ -z "${GITHUB_ACTIONS:-}" ] || exit 1
-    echo "Using Guard Malloc instead."
-    SANITIZE="-fsanitize=undefined -fno-sanitize-recover=undefined"
-    EXR_SANITIZE=
-    GUARD="env MALLOC_STRICT_SIZE=1"
-    GUARD="$GUARD DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib"
-fi
-
-# Third-party code is only built once. Delete the build folder to redo it. It
-# has the address sanitizer too, to see errors on damaged files.
-EXRFLAGS="$CFLAGS $EXR_SANITIZE -w -DEXR_USE_THREADS -I$EXR/include
-    -I$EXR/src -I$EXR/deps/math -I$EXR/deps/zstd"
-if [ "$(cat build/mac/exr.flags 2>/dev/null)" != "$EXRFLAGS" ]; then
-    echo "Building tinyexr..."
-    (
-        cd build/mac/exr
-        ls $EXR/src/*.c $EXR/deps/zstd/tinyexr_zstd.c |
-            xargs -P "$JOBS" -n 4 clang $EXRFLAGS -c
-        rm -f ../exr.a
-        ar -rcs ../exr.a ./*.o
-    )
-    echo "$EXRFLAGS" >build/mac/exr.flags
-fi
 
 rm -rf build/mac/tests
 mkdir -p build/mac/tests

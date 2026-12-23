@@ -1,7 +1,25 @@
 # Build output
 /build/
 /SIV.exe
+*.obj
+*.pdb
+*.ilk
 
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user
+*.swp
+
+# clangd
+.cache/
+compile_commands.json
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# System files
 .DS_Store
 Thumbs.db
-.vs/
+desktop.ini

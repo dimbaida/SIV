@@ -7,10 +7,19 @@
 
 #include "image.h"
 #include "playlist.h"
+#include "utf8.h"
 
 static int compare(const void *a, const void *b)
 {
     return StrCmpLogicalW(*(wchar_t *const *)a, *(wchar_t *const *)b);
+}
+
+static bool is_supported(const wchar_t *name)
+{
+    char *str = utf8_from_wide(name);
+    bool res = str && image_format(str) != FORMAT_NONE;
+    free(str);
+    return res;
 }
 
 static void add(struct playlist *pl, int *capacity, const wchar_t *dir,
@@ -54,7 +63,7 @@ void playlist_open(struct playlist *pl, const wchar_t *path)
             do {
                 bool same = !_wcsicmp(fd.cFileName, file);
                 if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                    (same || image_supported_ext(fd.cFileName))) {
+                    (same || is_supported(fd.cFileName))) {
                     add(&res, &capacity, path, dir_len, fd.cFileName);
                     found |= same;
                 }

@@ -1,0 +1,6 @@
+wic_float.tif 7x5 f32 8db9c3bae7498c1d
+wic_gray16.png 7x5 u16 9340cc86041c4c4a
+wic_orient6.tif 5x7 u8 412f211b55a317ba
+wic_palette.png 7x5 u8 599921a1923f4127
+wic_rgba16.png 7x5 u16 4cdeee0cc1325fdd
+wic_rgba8.png 7x5 u8 57e9d05405a3cf60

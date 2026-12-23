@@ -1,21 +1,9 @@
 @echo off
-rem Builds SIV.exe. Needs Visual Studio with "C++ Clang tools for Windows".
+rem Builds siv.exe. Needs Visual Studio with "C++ Clang tools for Windows".
 setlocal
 cd /d "%~dp0.."
 
-where /q clang-cl && where /q fxc && goto build
-set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-set "VS="
-for /f "usebackq delims=" %%i in (`vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath`) do set "VS=%%i"
-if not defined VS (
-    echo Visual Studio with "C++ Clang tools for Windows" not found.
-    exit /b 1
-)
-call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
-set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
-
-:build
-set CFLAGS=/nologo /O2 /MT /std:c11 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS
+call win\tools.bat || exit /b 1
 set EXR=third_party\tinyexr
 if not exist build\win\exr mkdir build\win\exr
 
@@ -39,10 +27,10 @@ for %%s in (ps_image ps_text ps_solid ps_histogram) do (
     fxc /nologo /O3 /T ps_4_0 /E %%s /Fh build\win\%%s.h win\src\shader.hlsl >nul || exit /b 1
 )
 rc /nologo /fo build\win\siv.res win\src\siv.rc || exit /b 1
-clang-cl %CFLAGS% /W4 /Ibuild\win /Ithird_party /I%EXR%\include /Fobuild\win\ /Febuild\win\SIV.exe ^
-    win\src\*.c build\win\siv.res build\win\exr.lib ^
+clang-cl %CFLAGS% /W4 /Ibuild\win /Icore /Ithird_party /I%EXR%\include /Fobuild\win\ /Febuild\win\siv.exe ^
+    win\src\*.c core\*.c build\win\siv.res build\win\exr.lib ^
     /link /subsystem:windows /opt:ref /opt:icf ^
     user32.lib gdi32.lib shell32.lib shlwapi.lib comdlg32.lib ole32.lib ^
     d3d11.lib dxgi.lib dxguid.lib windowscodecs.lib || exit /b 1
-move /y build\win\SIV.exe SIV.exe >nul || exit /b 1
-echo Built SIV.exe
+move /y build\win\siv.exe siv.exe >nul || exit /b 1
+echo Built siv.exe

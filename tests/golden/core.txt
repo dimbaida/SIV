@@ -1,0 +1,35 @@
+UPPER.EXR 37x21 f16 af1e623ba23bf175
+bad_empty.exr error: invalid or unsupported EXR file
+bad_text.exr error: invalid or unsupported EXR file
+bad_text.hdr error: unknown image type
+bad_text.tga error: unknown image type
+exr_128.exr 5x128 f16 81d7434139738725
+exr_64.exr 5x64 f16 d6209ebac6789c25
+exr_65.exr 5x65 f32 73846cc9e0d51cd8
+exr_b44.exr 37x21 f16 b28f71b07ad9152d
+exr_float.exr 37x21 f32 ce771a907b9d1507
+exr_layer.exr 37x21 f16 af1e623ba23bf175
+exr_layers.exr 37x21 f16 af1e623ba23bf175
+exr_mixed.exr 37x21 f32 68da9ca7f5c09057
+exr_multipart.exr 37x21 f16 af1e623ba23bf175
+exr_noalpha.exr 37x21 f16 ec6d416f1574ce30
+exr_none.exr 37x21 f16 af1e623ba23bf175
+exr_outside.exr 20x13 f16 615e43285804ab0d
+exr_piz.exr 37x21 f16 af1e623ba23bf175
+exr_pxr24.exr 37x21 f16 af1e623ba23bf175
+exr_rle.exr 37x21 f16 af1e623ba23bf175
+exr_special.exr 4x2 f16 1f455866a00d6c8f
+exr_two_layers.exr 37x21 f16 142ede4dfee16c35
+exr_uint.exr 37x21 f32 015a44f997ec2037
+exr_window.exr 37x21 f16 34c350e2d77b58cb
+exr_window2.exr 37x21 f16 419497806f4faffd
+exr_y.exr 37x21 f16 8c90a0474652e61c
+exr_ya.exr 37x21 f16 8ee86843a6630d69
+exr_zip.exr 37x21 f16 af1e623ba23bf175
+exr_zips.exr 37x21 f16 af1e623ba23bf175
+exr_zstd.exr 37x21 f16 af1e623ba23bf175
+hdr_rgbe.hdr 11x5 f32 5a04d10928bee4da
+tga_bottomup.tga 13x7 u8 d93345c7ff4845c6
+tga_gray.tga 13x7 u8 d3a3d4cf98aad071
+tga_rgb.tga 13x7 u8 d93345c7ff4845c6
+tga_rgba_rle.tga 13x7 u8 5ec6d0825303a25a

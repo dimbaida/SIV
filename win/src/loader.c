@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include "image_load.h"
 #include "loader.h"
 #include "render.h"
 

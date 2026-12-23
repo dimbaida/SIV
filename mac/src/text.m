@@ -5,13 +5,19 @@
 
 #include "text.h"
 
-#define FONT_SIZE 13 // in points, like PADDING
-#define PADDING 4
+#define PADDING 4 // in points
 
 // Longer text is cut off. The size is in pixels, and enough for any screen.
 #define MAX_CHARS 4095
 #define MAX_W 8192
 #define MAX_H 2048
+
+static id make_color(uint32_t rgb)
+{
+    return CFBridgingRelease(CGColorCreateSRGB((rgb >> 16 & 255) / 255.0,
+                                               (rgb >> 8 & 255) / 255.0,
+                                               (rgb & 255) / 255.0, 1));
+}
 
 @implementation SivText {
     id<MTLDevice> _device;
@@ -22,16 +28,20 @@
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device
+                          font:(NSString *)font
+                          size:(double)size
+                         first:(uint32_t)first
+                          rest:(uint32_t)rest
 {
     self = [super init];
     if (self) {
         _device = device;
-        _font = CFBridgingRelease(CTFontCreateUIFontForLanguage(
-            kCTFontUIFontSystem, FONT_SIZE, NULL));
-        _first = CFBridgingRelease(CGColorCreateSRGB(90 / 255.0, 230 / 255.0,
-                                                     90 / 255.0, 1));
-        _rest = CFBridgingRelease(CGColorCreateSRGB(200 / 255.0, 200 / 255.0,
-                                                    200 / 255.0, 1));
+        _font = CFBridgingRelease(
+            font ? CTFontCreateWithName((__bridge CFStringRef)font, size, NULL)
+                 : CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size,
+                                                 NULL));
+        _first = make_color(first);
+        _rest = make_color(rest);
     }
     return self;
 }

@@ -59,9 +59,9 @@ ls $ROOT/core/*.c $ROOT/mac/src/*.c $ROOT/mac/tests/*.c $ROOT/tests/dump.c |
     xargs -P "$JOBS" -n 1 clang $CFLAGS $SANITIZE $WARN $INCLUDE -c
 ls $ROOT/mac/src/*.m $ROOT/mac/tests/*.m |
     xargs -P "$JOBS" -n 1 clang -fobjc-arc $CFLAGS $SANITIZE $WARN $INCLUDE -c
-# load_mac.m has the test_load() for this.
-clang $CFLAGS $SANITIZE $WARN $INCLUDE -Dtest_load=core_test_load -c \
-    $ROOT/tests/load_core.c
+# load_mac.m has its own versions of these.
+clang $CFLAGS $SANITIZE $WARN $INCLUDE -Dtest_load=core_test_load \
+    -Dtest_histogram=core_test_histogram -c $ROOT/tests/load_core.c
 SHARED="load_mac.o load_core.o"
 for source in $ROOT/core/*.c $ROOT/mac/src/*.[cm]; do
     name=${source##*/}
@@ -104,6 +104,9 @@ SAMPLES=mac/tests/samples
 compare wic tests/golden/wic.txt images tests/samples/wic_*
 compare wic_histogram tests/golden/wic_histogram.txt histogram \
     tests/samples/wic_*
+# The same files as in tests/run.sh, but counted on several threads.
+compare histogram tests/golden/histogram.txt histogram \
+    $(ls tests/samples/* | grep -v -e /wic_ -e /exr_yc)
 # How these are converted or decoded can differ, so test_load checks them.
 compare images mac/tests/expected.txt images \
     $(ls $SAMPLES/* | grep -v -e /cmyk -e /lab -e /flat)

@@ -1,7 +1,7 @@
 # SIV for Mac
 
-Status: approved on 2026-12-23. Steps 1 and 2 are merged. Step 3 is written, but
-the owner hasn't checked it on a Mac and a PC yet.
+Status: approved on 2026-12-23. All three steps are done, and the owner checked
+them on a Mac and a PC.
 
 ## Intent
 

@@ -10,9 +10,9 @@ Small, fast, native image viewer for checking channels and exact pixel values.
   and wasn't tried on macOS 14 or 15.
 - `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting, zoom, file
   information, and the text and layout of the magnifier and histogram.
-- Windows with all but the file information was checked on a PC on 2026-12-23,
-  but not since the code of the magnifier, histogram and file information moved
-  to `core/`. GitHub tests their text and layout, but not how they look.
+- Both apps with all three panels were checked by hand on a Mac and a PC on
+  2026-12-23. GitHub tests their text and layout, but not how Windows draws
+  them.
 - Read `docs/superpowers/specs/2026-12-23-mac-app-design.md` before Mac work or
   moving code to `core/`.
 

@@ -12,8 +12,8 @@ EXR=$ROOT/third_party/tinyexr
 
 mkdir -p build/mac/exr
 
-# The address sanitizer of older Xcode versions hangs on newer versions of macOS,
-# even in an empty program. Guard Malloc sees less, but works.
+# The address sanitizer of older Xcode versions hangs on newer macOS, even in an
+# empty program. Guard Malloc sees less, but works.
 SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
 EXR_SANITIZE=-fsanitize=address
 GUARD=

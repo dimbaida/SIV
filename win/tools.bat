@@ -10,5 +10,9 @@ if not defined VS (
     echo Visual Studio with "C++ Clang tools for Windows" not found.
     exit /b 1
 )
-call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+rem vcvars64 can pick an older toolset, but tinyexr needs threads.h from 14.38+.
+set "TOOLS="
+set /p TOOLS=<"%VS%\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+if not defined TOOLS exit /b 1
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=%TOOLS% >nul || exit /b 1
 set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"

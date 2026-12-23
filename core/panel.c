@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "number.h"
 #include "panel.h"
 
 #define MAG_CELL 10 // size of a magnified pixel
@@ -11,21 +12,6 @@
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-
-// printf() writes NaN differently on each system.
-struct number {
-    char str[32];
-};
-
-static struct number number(float v, int digits)
-{
-    struct number n = {"nan"};
-    if (!isnan(v))
-        snprintf(n.str, sizeof(n.str), "%.*g", digits, v);
-    return n;
-}
-
-#define NUM(v, digits) number(v, digits).str
 
 // Adds to the string in buf, and cuts off what doesn't fit.
 __attribute__((format(printf, 3, 4)))

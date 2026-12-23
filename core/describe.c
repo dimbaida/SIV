@@ -9,6 +9,7 @@
 
 #include "bytes.h"
 #include "describe.h"
+#include "number.h"
 
 #define COUNT(a) (sizeof(a) / sizeof(*(a)))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -109,26 +110,6 @@ static void add(struct info *s, const char *name, const char *fmt, ...)
     if (line[size])
         s->len = s->pos + 1;
 }
-
-// For numbers that a file can set to anything: printf() writes NaN and
-// infinity differently on each system.
-struct number {
-    char str[32];
-};
-
-static struct number number(double v, int digits)
-{
-    struct number n;
-    if (isnan(v))
-        snprintf(n.str, sizeof(n.str), "nan");
-    else if (isinf(v))
-        snprintf(n.str, sizeof(n.str), v < 0 ? "-inf" : "inf");
-    else
-        snprintf(n.str, sizeof(n.str), "%.*g", digits, v);
-    return n;
-}
-
-#define NUM(v, digits) number(v, digits).str
 
 static bool read_at(const struct source *src, uint64_t pos, void *dst,
                     size_t len)

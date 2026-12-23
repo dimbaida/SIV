@@ -1430,6 +1430,69 @@ static void test_magnifier_layout(void)
     CHECK(m.back[0].rect.left == 0 && m.back[0].rect.top == 0);
 }
 
+// Everything at 192 DPI, where lines are 2 pixels wide.
+static void test_magnifier_layout_scaled(void)
+{
+    static const struct shape want[] = {
+        // Back.
+        {{232, 232, 536, 696}, 0.6f, 1},
+        {{234, 234, 534, 694}, 0.12f, 1},
+        // Lines.
+        {{372, 234, 374, 534}, 0, 0.7f}, {{234, 372, 534, 374}, 0, 0.7f},
+        {{394, 234, 396, 534}, 0, 0.7f}, {{234, 394, 534, 396}, 0, 0.7f},
+        {{370, 234, 372, 534}, 1, 0.25f}, {{234, 370, 534, 372}, 1, 0.25f},
+        {{396, 234, 398, 534}, 1, 0.25f}, {{234, 396, 534, 398}, 1, 0.25f},
+        // Cursor, each black edge before its white rectangle.
+        {{198, 198, 203, 203}, 0, 1}, {{199, 199, 202, 202}, 1, 1},
+        {{198, 179, 203, 194}, 0, 1}, {{199, 180, 202, 193}, 1, 1},
+        {{198, 207, 203, 222}, 0, 1}, {{199, 208, 202, 221}, 1, 1},
+        {{179, 198, 194, 203}, 0, 1}, {{180, 199, 193, 202}, 1, 1},
+        {{207, 198, 222, 203}, 0, 1}, {{208, 199, 221, 202}, 1, 1},
+    };
+    struct magnifier m;
+    magnifier_layout(&m, 192, 2000, 1600, 200, 200, 300, 160);
+    CHECK(same(m.text, 234, 534, 534, 694));
+    CHECK(same(m.pixels, 234, 234, 534, 534));
+    CHECK(COUNT(want) == COUNT(m.back) + COUNT(m.front));
+    for (size_t n = 0; n < COUNT(want); n++) {
+        struct shape s = n < 2 ? m.back[n] : m.front[n - 2];
+        struct rect r = want[n].rect;
+        if (!CHECK(same(s.rect, r.left, r.top, r.right, r.bottom) &&
+                   s.gray == want[n].gray && s.alpha == want[n].alpha))
+            fprintf(stderr, "shape %zu\n", n);
+    }
+}
+
+static void test_panel_scaling(void)
+{
+    static const struct {
+        int dpi;
+        struct rect cursor[CURSOR_RECTS];
+    } cursors[] = {
+        {144, {{-1, -1, 2, 2}, {-1, -15, 2, -5}, {-1, 6, 2, 16},
+               {-15, -1, -5, 2}, {6, -1, 16, 2}}},
+        {192, {{-1, -1, 2, 2}, {-1, -20, 2, -7}, {-1, 8, 2, 21},
+               {-20, -1, -7, 2}, {8, -1, 21, 2}}},
+    };
+    for (size_t n = 0; n < COUNT(cursors); n++) {
+        struct rect got[CURSOR_RECTS];
+        cursor_rects(cursors[n].dpi, got);
+        for (int i = 0; i < CURSOR_RECTS; i++) {
+            struct rect r = cursors[n].cursor[i];
+            CHECK(same(got[i], r.left, r.top, r.right, r.bottom));
+        }
+    }
+
+    // DPI, then top and right in a window that is 1000 pixels high.
+    static const int bars[][3] = {
+        {96, 872, 256}, {144, 808, 512}, {192, 744, 512},
+    };
+    for (size_t n = 0; n < COUNT(bars); n++) {
+        CHECK(same(histogram_rect(bars[n][0], 1000), 0, bars[n][1],
+                   bars[n][2], 1000));
+    }
+}
+
 static void test_magnifier_text(void)
 {
     char buf[256];
@@ -1559,6 +1622,8 @@ int main(int argc, char **argv)
         test_view_origin();
         test_view_pixel();
         test_magnifier_layout();
+        test_magnifier_layout_scaled();
+        test_panel_scaling();
         test_magnifier_text();
         test_histogram_text();
         test_histogram_heights();

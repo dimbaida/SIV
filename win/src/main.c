@@ -15,20 +15,11 @@
 #include "loader.h"
 #include "playlist.h"
 #include "render.h"
+#include "view.h"
 
 #define WM_LOADED WM_APP
 
-#define ZOOM_STEPS 4 // per doubling
-#define ZOOM_MIN (1 / 256.0)
-#define ZOOM_MAX 256.0
-
 #define SCAN_GRAVE 0x29 // the key left of 1, whatever the layout
-
-enum fit {
-    FIT_NONE,
-    FIT_SHRINK, // only if larger than the window
-    FIT_WINDOW,
-};
 
 static struct {
     HWND hwnd;
@@ -44,9 +35,7 @@ static struct {
     const wchar_t *error; // why the current entry can't be shown
     bool loading;
 
-    double zoom;
-    double x, y; // top left corner of the image in the window
-    enum fit fit; // follow the window size
+    struct view view;
     int channel; // 0: RGB, 1-4: only R, G, B or A
 
     bool show_hist;
@@ -79,15 +68,11 @@ static SIZE window_size(void)
 
 static void fit_image(enum fit fit)
 {
-    s.fit = fit;
+    s.view.fit = fit; // also for the next image
     if (!s.shown)
         return;
     SIZE win = window_size();
-    s.zoom = fmin((double)win.cx / s.shown->w, (double)win.cy / s.shown->h);
-    if (fit == FIT_SHRINK)
-        s.zoom = fmin(s.zoom, 1);
-    s.x = (win.cx - s.shown->w * s.zoom) / 2;
-    s.y = (win.cy - s.shown->h * s.zoom) / 2;
+    view_fit(&s.view, fit, win.cx, win.cy, s.shown->w, s.shown->h);
 }
 
 // The image stays in place at window position x/y.
@@ -95,22 +80,16 @@ static void set_zoom(double zoom, double x, double y)
 {
     if (!s.shown)
         return;
-    s.x = x - (x - s.x) * zoom / s.zoom;
-    s.y = y - (y - s.y) * zoom / s.zoom;
-    s.zoom = zoom;
-    s.fit = FIT_NONE;
+    view_set_zoom(&s.view, zoom, x, y);
     redraw();
 }
 
-// Go to the next power of 2^(1/ZOOM_STEPS), which always includes 100%.
 static void zoom_image(int steps, double x, double y)
 {
     if (!s.shown || !steps)
         return;
-    double level = log2(s.zoom) * ZOOM_STEPS;
-    level = steps > 0 ? floor(level + 1e-6) : ceil(level - 1e-6);
-    double zoom = exp2((level + steps) / ZOOM_STEPS);
-    set_zoom(fmin(fmax(zoom, ZOOM_MIN), ZOOM_MAX), x, y);
+    view_step(&s.view, steps, x, y);
+    redraw();
 }
 
 static void zoom_center(int steps)
@@ -160,8 +139,8 @@ static void update_shown(void)
         // Keep the position, to compare images of the same size.
         static int last_w, last_h;
         set_shown(path, img);
-        if (img && (s.fit || img->w != last_w || img->h != last_h))
-            fit_image(s.fit == FIT_WINDOW ? FIT_WINDOW : FIT_SHRINK);
+        if (img && (s.view.fit || img->w != last_w || img->h != last_h))
+            fit_image(s.view.fit == FIT_WINDOW ? FIT_WINDOW : FIT_SHRINK);
         if (img) {
             last_w = img->w;
             last_h = img->h;
@@ -308,9 +287,9 @@ static void on_mouse_move(int x, int y)
         s.mouse_inside = true;
     }
     if (s.panning) {
-        s.x += x - s.mouse.x;
-        s.y += y - s.mouse.y;
-        s.fit = FIT_NONE;
+        s.view.x += x - s.mouse.x;
+        s.view.y += y - s.mouse.y;
+        s.view.fit = FIT_NONE;
     }
     s.mouse = (POINT){x, y};
     if (s.panning || s.magnifier)
@@ -342,8 +321,8 @@ static void format_label(wchar_t *buf, size_t len)
     } else if (s.shown) {
         _snwprintf_s(buf, len, _TRUNCATE, L"%s\n%dx%d %s\n%s\n%.*f%%\n%d/%d",
                      name, s.shown->w, s.shown->h, depths[s.shown->depth],
-                     channels[s.channel], s.zoom < 1 ? 1 : 0, s.zoom * 100, pos,
-                     count);
+                     channels[s.channel], s.view.zoom < 1 ? 1 : 0,
+                     s.view.zoom * 100, pos, count);
     }
 }
 
@@ -412,9 +391,9 @@ static void paint(void)
     struct frame f = {
         .show_image = s.shown,
         // Whole pixels, so that 100% is exact.
-        .x = (int)floor(s.x + 0.5),
-        .y = (int)floor(s.y + 0.5),
-        .zoom = s.zoom,
+        .x = (int)floor(s.view.x + 0.5),
+        .y = (int)floor(s.view.y + 0.5),
+        .zoom = s.view.zoom,
         .channel = s.channel,
         .label = label,
         .info = s.show_info && s.info_path ? s.info : L"",
@@ -429,8 +408,7 @@ static void paint(void)
     if (f.histogram)
         format_histogram(hist, ARRAYSIZE(hist));
     if (f.magnifier) {
-        f.px = (int)floor((s.mouse.x + 0.5 - f.x) / s.zoom);
-        f.py = (int)floor((s.mouse.y + 0.5 - f.y) / s.zoom);
+        view_pixel(&s.view, s.mouse.x, s.mouse.y, &f.px, &f.py);
         format_values(values, ARRAYSIZE(values), f.px, f.py);
     }
 
@@ -462,11 +440,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == SIZE_MINIMIZED)
             return 0;
         render_resize(s.render, w, h);
-        if (s.fit) {
-            fit_image(s.fit);
-        } else if (old_w) {
-            s.x += (w - old_w) / 2.0;
-            s.y += (h - old_h) / 2.0;
+        // The first time, there is no old size to move the image from.
+        if (s.view.fit || old_w) {
+            view_resize(&s.view, old_w, old_h, w, h,
+                        s.shown ? s.shown->w : 0, s.shown ? s.shown->h : 0);
         }
         old_w = w;
         old_h = h;
@@ -567,8 +544,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, wchar_t *cmdline, int show)
     if (!s.loader)
         return 1;
     s.cursor = cursor_create(GetDpiForWindow(s.hwnd));
-    s.zoom = 1;
-    s.fit = FIT_SHRINK;
+    s.view = (struct view){.zoom = 1, .fit = FIT_SHRINK};
 
     // Decode while the window and Direct3D are still being set up.
     int argc;

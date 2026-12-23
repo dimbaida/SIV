@@ -13,6 +13,7 @@
 
 #include "decode.h"
 #include "load.h"
+#include "view.h"
 
 #define COUNT(a) (sizeof(a) / sizeof(*(a)))
 
@@ -444,6 +445,142 @@ done:
     free(data);
 }
 
+static bool view_is(struct view v, double zoom, double x, double y,
+                    enum fit fit)
+{
+    bool ok = v.zoom == zoom && v.x == x && v.y == y && v.fit == fit;
+    if (!ok) {
+        fprintf(stderr, "view is %.17g %.17g %.17g %d\n", v.zoom, v.x, v.y,
+                (int)v.fit);
+    }
+    return ok;
+}
+
+static void test_view_fit(void)
+{
+    static const enum fit fits[] = {FIT_SHRINK, FIT_WINDOW};
+    for (size_t n = 0; n < COUNT(fits); n++) {
+        struct view v = {1, 10, 20, FIT_NONE};
+        view_fit(&v, fits[n], 800, 600, 1600, 600);
+        CHECK(view_is(v, 0.5, 0, 150, fits[n]));
+    }
+    struct view v = {1, 0, 0, FIT_NONE};
+    view_fit(&v, FIT_SHRINK, 800, 600, 400, 300);
+    CHECK(view_is(v, 1, 200, 150, FIT_SHRINK));
+    view_fit(&v, FIT_WINDOW, 800, 600, 400, 300);
+    CHECK(view_is(v, 2, 0, 0, FIT_WINDOW));
+
+    // Odd sizes leave the image between two pixels.
+    view_fit(&v, FIT_SHRINK, 801, 601, 400, 300);
+    CHECK(view_is(v, 1, 200.5, 150.5, FIT_SHRINK));
+    view_fit(&v, FIT_WINDOW, 801, 600, 400, 300);
+    CHECK(view_is(v, 2, 0.5, 0, FIT_WINDOW));
+    view_fit(&v, FIT_SHRINK, 800, 600, 3, 5);
+    CHECK(view_is(v, 1, 398.5, 297.5, FIT_SHRINK));
+}
+
+static void test_view_zoom(void)
+{
+    struct view v = {1, 10, 20, FIT_WINDOW};
+    view_set_zoom(&v, 2, 110, 120);
+    CHECK(view_is(v, 2, -90, -80, FIT_NONE));
+
+    static const struct {
+        double zoom;
+        int steps;
+        double want;
+    } steps[] = {
+        {1, 4, 2},
+        {1, -4, 0.5},
+        {0.9, 1, 1},
+        {256, 1, 256},
+        {1 / 256.0, -1, 1 / 256.0},
+        {200, 8, ZOOM_MAX},
+        {0.01, -100, ZOOM_MIN},
+    };
+    for (size_t n = 0; n < COUNT(steps); n++) {
+        v = (struct view){steps[n].zoom, 0, 0, FIT_SHRINK};
+        view_step(&v, steps[n].steps, 0, 0);
+        CHECK(view_is(v, steps[n].want, 0, 0, FIT_NONE));
+    }
+    v = (struct view){1, 0, 0, FIT_NONE};
+    view_step(&v, 1, 0, 0);
+    CHECK(v.zoom == exp2(0.25));
+    v = (struct view){0.9, 0, 0, FIT_NONE};
+    view_step(&v, -1, 0, 0);
+    CHECK(v.zoom == exp2(-0.25));
+
+    v = (struct view){0.9, 10, 20, FIT_WINDOW};
+    view_step(&v, 0, 110, 120);
+    CHECK(view_is(v, 0.9, 10, 20, FIT_WINDOW));
+
+    // The point of the image under the cursor stays there.
+    static const int counts[] = {1, -1, 7, -7};
+    for (size_t n = 0; n < COUNT(counts); n++) {
+        v = (struct view){0.7, -35.5, 81, FIT_SHRINK};
+        double x = 413.5, y = 297.5;
+        double px = (x - v.x) / v.zoom, py = (y - v.y) / v.zoom;
+        view_step(&v, counts[n], x, y);
+        CHECK(v.zoom != 0.7);
+        CHECK(fabs((x - v.x) / v.zoom - px) < 1e-9);
+        CHECK(fabs((y - v.y) / v.zoom - py) < 1e-9);
+    }
+}
+
+static void test_view_resize(void)
+{
+    struct view v = {3, 10, 20, FIT_NONE};
+    view_resize(&v, 800, 600, 1000, 700, 40, 30);
+    CHECK(view_is(v, 3, 110, 70, FIT_NONE));
+    // The position also moves without an image, and in a window of 0 pixels.
+    view_resize(&v, 1000, 700, 999, 0, 0, 0);
+    CHECK(view_is(v, 3, 109.5, -280, FIT_NONE));
+
+    static const enum fit fits[] = {FIT_SHRINK, FIT_WINDOW};
+    for (size_t n = 0; n < COUNT(fits); n++) {
+        struct view want = {1, 0, 0, FIT_NONE};
+        view_fit(&want, fits[n], 1000, 700, 400, 300);
+        v = (struct view){3, 10, 20, fits[n]};
+        view_resize(&v, 800, 600, 1000, 700, 400, 300);
+        CHECK(view_is(v, want.zoom, want.x, want.y, fits[n]));
+
+        // A window of 0 pixels is fit as if it had 1.
+        view_fit(&want, fits[n], 1, 1, 400, 300);
+        view_resize(&v, 1000, 700, 0, 0, 400, 300);
+        CHECK(view_is(v, want.zoom, want.x, want.y, fits[n]));
+
+        // There is nothing to fit without an image.
+        view_resize(&v, 0, 0, 1000, 700, 0, 0);
+        CHECK(view_is(v, want.zoom, want.x, want.y, fits[n]));
+    }
+}
+
+static void check_view_pixel(struct view v, int x, int y, int want_x,
+                             int want_y)
+{
+    int px, py;
+    view_pixel(&v, x, y, &px, &py);
+    CHECK(px == want_x);
+    CHECK(py == want_y);
+}
+
+static void test_view_pixel(void)
+{
+    struct view v = {2, 10, 20, FIT_NONE};
+    check_view_pixel(v, 10, 20, 0, 0);
+    check_view_pixel(v, 13, 20, 1, 0);
+    check_view_pixel(v, 9, 20, -1, 0);
+
+    // The image is drawn at whole pixels: here at 11/-10, then at 10/20.
+    v = (struct view){1, 10.5, -10.5, FIT_NONE};
+    check_view_pixel(v, 10, -10, -1, 0);
+    check_view_pixel(v, 11, -11, 0, -1);
+    v = (struct view){0.25, 10.4, 19.6, FIT_NONE};
+    check_view_pixel(v, 10, 20, 2, 2);
+    check_view_pixel(v, 13, 23, 14, 14);
+    check_view_pixel(v, 9, 19, -2, -2);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2 || argc > 3) {
@@ -464,6 +601,10 @@ int main(int argc, char **argv)
         test_largest_coordinates(argv[1], "exr_none.exr");
         test_largest_coordinates(argv[1], "exr_noalpha.exr");
         test_inverted_exist(argv[1]);
+        test_view_fit();
+        test_view_zoom();
+        test_view_resize();
+        test_view_pixel();
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

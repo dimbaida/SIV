@@ -378,7 +378,8 @@ def exr():
         # Primaries that are none of the known ones.
         attribute('chromaticities', 'chromaticities', struct.pack(
             '<8f', .7, .3, .2, .7, .15, .05, .33, .34)) +
-        # 20 attributes, one of each type that is shown first.
+        # 20 attributes. They are shown in the order of their names, so one
+        # of each type that is shown comes first, before the limit of 16.
         attribute('testString', 'string', b'Test comment') +
         attribute('testFloat', 'float', struct.pack('<f', 0.004)) +
         attribute('testInt', 'int', struct.pack('<i', -100)) +
@@ -387,7 +388,7 @@ def exr():
         attribute('testV2i', 'v2i', struct.pack('<2i', 1920, -1080)) +
         attribute('testRational', 'rational', struct.pack('<iI', 24000,
                                                           1001)) +
-        b''.join(attribute('extraAttribute%02d' % n, 'int',
+        b''.join(attribute('zExtraAttribute%02d' % n, 'int',
                            struct.pack('<i', n)) for n in range(1, 14)) +
         b'\0')
     line = struct.pack('<%de' % (3 * W), *(n / 16 for n in range(3 * W)))

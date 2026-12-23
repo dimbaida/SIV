@@ -263,6 +263,8 @@ static NSArray<NSString *> *invalid_paths(void)
         [[start stringByAppendingString:
             [NSString stringWithCharacters:&half length:1]]
             stringByAppendingPathComponent:@"b.png"],
+        [start stringByAppendingFormat:@"%@/b.png",
+            [NSString stringWithCharacters:&zero length:1]],
         [start stringByPaddingToLength:5000
                             withString:@"a"
                        startingAtIndex:0],
@@ -274,8 +276,10 @@ static void test_invalid(void)
     SivPlaylist *list = [[SivPlaylist alloc] init];
     for (NSString *path in invalid_paths()) {
         [list open:path];
-        // Only listed, so that loading it shows an error.
-        CHECK([list peek:0]);
+        // Loading either shows an error. Only the name could be a file in the
+        // working directory.
+        NSString *listed = [list peek:0];
+        CHECK([listed isEqualToString:path] || [listed isEqualToString:@""]);
     }
 }
 
@@ -628,7 +632,7 @@ static void test_errors(const char *samples)
             CHECK(!res.img && res.err.length > 0);
         }
     }
-    CHECK(take_done() == 5);
+    CHECK(take_done() == (int)invalid_paths().count);
     finish(loader);
 }
 

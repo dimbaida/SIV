@@ -19,6 +19,8 @@
 #define COUNT(a) ((int)(sizeof(a) / sizeof(*(a))))
 
 enum { R, G, B, A };
+// More colors, for files with several layers or parts.
+#define SET(n) (4 * (n))
 
 struct channel {
     const char *name;
@@ -54,6 +56,34 @@ static const struct channel layer_half[] = {
     {"beauty.G", G, HALF}, {"beauty.R", R, HALF},
 };
 
+static const struct channel z_half[] = {
+    {"Z", R + SET(1), HALF},
+};
+static const struct channel other_half[] = {
+    {"A", A + SET(2), HALF}, {"B", B + SET(2), HALF},
+    {"G", G + SET(2), HALF}, {"R", R + SET(2), HALF},
+};
+// AAA comes before the plain R, aaa and zzz after it.
+static const struct channel layers_half[] = {
+    {"A", A, HALF},
+    {"AAA.B", B + SET(1), HALF}, {"AAA.G", G + SET(1), HALF},
+    {"AAA.R", R + SET(1), HALF},
+    {"B", B, HALF}, {"G", G, HALF}, {"R", R, HALF},
+    {"aaa.B", B + SET(2), HALF}, {"aaa.G", G + SET(2), HALF},
+    {"aaa.R", R + SET(2), HALF},
+    {"zzz.B", B + SET(3), HALF}, {"zzz.G", G + SET(3), HALF},
+    {"zzz.R", R + SET(3), HALF},
+};
+static const struct channel two_layers_half[] = {
+    {"one.A", A + SET(1), HALF}, {"one.B", B + SET(1), HALF},
+    {"one.G", G + SET(1), HALF}, {"one.R", R + SET(1), HALF},
+    {"two.A", A + SET(2), HALF}, {"two.B", B + SET(2), HALF},
+    {"two.G", G + SET(2), HALF}, {"two.R", R + SET(2), HALF},
+};
+static const struct channel ya_half[] = {
+    {"A", A, HALF}, {"Y", G, HALF},
+};
+
 // NaN is 7e00, infinity 7c00, 1 is 3c00, and 8000 is the sign.
 #define SPECIAL_W 4
 #define SPECIAL_H 2
@@ -79,7 +109,12 @@ static void *alloc(size_t count, size_t size)
 static void set_value(void *pixels, exr_pixel_type type, int color, int n)
 {
     // R is 0.5 and up, G 0.25, B 1, A 0.125.
-    static const uint16_t base[4] = {0x3800, 0x3400, 0x3c00, 0x3000};
+    static const uint16_t base[] = {
+        0x3800, 0x3400, 0x3c00, 0x3000,
+        0x2c00, 0x4000, 0x2400, 0x2800,
+        0x2000, 0x1c00, 0x4400, 0x1800,
+        0x1400, 0x4800, 0x1000, 0x0c00,
+    };
     if (type == HALF) {
         ((uint16_t *)pixels)[n] = (uint16_t)(base[color] + n);
     } else if (type == FLOAT) {
@@ -92,10 +127,10 @@ static void set_value(void *pixels, exr_pixel_type type, int color, int n)
 }
 
 static void write_file(const char *name, exr_compression comp,
-                       exr_part *part)
+                       exr_part *parts, int num_parts)
 {
     char path[1024];
-    exr_image img = {.num_parts = 1, .parts = part};
+    exr_image img = {.num_parts = num_parts, .parts = parts};
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     exr_result r = exr_save_to_file(path, &img, comp);
     if (!EXR_OK(r)) {
@@ -139,8 +174,8 @@ static void free_part(exr_part *part)
     free(part->header.channels);
 }
 
-static void save_window(const char *name, exr_compression comp, exr_box2i data,
-                        exr_box2i disp, const struct channel *ch, int count)
+static exr_part fill_part(exr_box2i data, exr_box2i disp,
+                          const struct channel *ch, int count)
 {
     exr_part part = make_part(data, disp, count);
     for (int c = 0; c < count; c++) {
@@ -148,7 +183,14 @@ static void save_window(const char *name, exr_compression comp, exr_box2i data,
         for (int n = 0; n < part.width * part.height; n++)
             set_value(part.images[c], ch[c].type, ch[c].color, n);
     }
-    write_file(name, comp, &part);
+    return part;
+}
+
+static void save_window(const char *name, exr_compression comp, exr_box2i data,
+                        exr_box2i disp, const struct channel *ch, int count)
+{
+    exr_part part = fill_part(data, disp, ch, count);
+    write_file(name, comp, &part, 1);
     free_part(&part);
 }
 
@@ -157,6 +199,20 @@ static void save(const char *name, exr_compression comp, int w, int h,
 {
     exr_box2i box = {0, 0, w - 1, h - 1};
     save_window(name, comp, box, box, ch, count);
+}
+
+// The first part has no color, so the second one is the main image.
+static void save_multipart(void)
+{
+    exr_box2i box = {0, 0, 36, 20};
+    exr_part parts[] = {
+        fill_part(box, box, z_half, COUNT(z_half)),
+        fill_part(box, box, rgba_half, COUNT(rgba_half)),
+        fill_part(box, box, other_half, COUNT(other_half)),
+    };
+    write_file("exr_multipart.exr", EXR_COMPRESSION_ZIP, parts, COUNT(parts));
+    for (int p = 0; p < COUNT(parts); p++)
+        free_part(&parts[p]);
 }
 
 static void save_special(void)
@@ -168,7 +224,7 @@ static void save_special(void)
         for (int n = 0; n < SPECIAL_W * SPECIAL_H; n++)
             ((uint16_t *)part.images[c])[n] = special[rgba_half[c].color][n];
     }
-    write_file("exr_special.exr", EXR_COMPRESSION_NONE, &part);
+    write_file("exr_special.exr", EXR_COMPRESSION_NONE, &part, 1);
     free_part(&part);
 }
 
@@ -182,7 +238,7 @@ static void save_yc(void)
     add_channel(&part, 2, "Y", HALF, 1);
     for (int n = 0; n < part.width * part.height; n++)
         ((uint16_t *)part.images[2])[n] = 0x3800;
-    write_file("exr_yc.exr", EXR_COMPRESSION_ZIP, &part);
+    write_file("exr_yc.exr", EXR_COMPRESSION_ZIP, &part, 1);
     free_part(&part);
 }
 
@@ -218,6 +274,10 @@ int main(int argc, char **argv)
     save("exr_noalpha.exr", zip, 37, 21, rgb_half, 3);
     save("exr_y.exr", zip, 37, 21, y_half, 1);
     save("exr_layer.exr", zip, 37, 21, layer_half, 4);
+    save("exr_layers.exr", zip, 37, 21, layers_half, COUNT(layers_half));
+    save("exr_two_layers.exr", zip, 37, 21, two_layers_half,
+         COUNT(two_layers_half));
+    save("exr_ya.exr", zip, 37, 21, ya_half, COUNT(ya_half));
     // More than one band of the histogram, in both of its ways to count.
     save("exr_64.exr", zip, 5, 64, rgba_half, 4);
     save("exr_65.exr", zip, 5, 65, rgba_float, 4);
@@ -227,8 +287,12 @@ int main(int argc, char **argv)
     // filled in only where there are pixels.
     save_window("exr_window.exr", zip, (exr_box2i){5, 27, 30, 50},
                 (exr_box2i){10, 20, 46, 40}, rgb_half, 3);
+    // To the right and at the top.
+    save_window("exr_window2.exr", zip, (exr_box2i){25, 12, 60, 33},
+                (exr_box2i){10, 20, 46, 40}, rgba_half, 4);
     save_window("exr_outside.exr", zip, (exr_box2i){100, 50, 119, 62},
                 (exr_box2i){0, 0, 36, 20}, rgba_half, 4);
+    save_multipart();
     save_special();
     save_yc();
     return 0;

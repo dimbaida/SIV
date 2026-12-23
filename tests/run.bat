@@ -43,13 +43,27 @@ for %%f in (tests\samples\*) do (
         set "CORE=!CORE! %%f"
     )
 )
-%OUT%\dump images %CORE% >%OUT%\core.txt || exit /b 1
-%OUT%\dump histogram %CORE% >%OUT%\histogram.txt || exit /b 1
-%OUT%\dump images %WIC% >%OUT%\wic.txt || exit /b 1
+rem || also catches a crash, which has a negative exit code.
+%OUT%\dump images %CORE% >%OUT%\core.txt || (
+    echo dump images failed, core.txt ends at the file before.
+    exit /b 1
+)
+%OUT%\dump histogram %CORE% >%OUT%\histogram.txt || (
+    echo dump histogram failed, histogram.txt ends at the file before.
+    exit /b 1
+)
+%OUT%\dump images %WIC% >%OUT%\wic.txt || (
+    echo dump images failed, wic.txt ends at the file before.
+    exit /b 1
+)
+%OUT%\dump histogram %WIC% >%OUT%\wic_histogram.txt || (
+    echo dump histogram failed, wic_histogram.txt ends at the file before.
+    exit /b 1
+)
 
 rem /b also sees differences in spaces and line endings, the other one shows
 rem the lines.
-for %%t in (core histogram wic) do (
+for %%t in (core histogram wic wic_histogram) do (
     fc /b %OUT%\%%t.txt tests\golden\%%t.txt >nul 2>&1 || (
         echo %OUT%\%%t.txt is not the same as tests\golden\%%t.txt:
         fc /n %OUT%\%%t.txt tests\golden\%%t.txt

@@ -18,12 +18,18 @@ static void *read_file(const char *path, size_t *size, char *err,
 {
     char *data = NULL;
     struct stat st;
-    int f = open(path, O_RDONLY | O_CLOEXEC);
+    // Opening a pipe would wait for somebody to write to it.
+    int f = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (f < 0 || fstat(f, &st))
         goto fail;
     if (S_ISDIR(st.st_mode)) {
         errno = EISDIR;
         goto fail;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        snprintf(err, err_len, "not a regular file");
+        close(f);
+        return NULL;
     }
 
     data = malloc((size_t)st.st_size + 1);

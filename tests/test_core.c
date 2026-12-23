@@ -737,6 +737,12 @@ static void test_info_system(const char *dir)
             "Color space   made up", "Gamma         7",
             "ICC profile   version 2.0, RGB",
             "Compression   JPEG, baseline, chroma 4:4:4"}},
+        {"icc_parts.jpg", "JPEG", {"Color space   made up"}},
+        {"plain.jpg", "JPEG", {
+            "Color space   not specified, shown as sRGB",
+            "Gamma         not specified"}},
+        {"exif.jpg", "JPEG", {
+            "Color space   Adobe RGB (EXIF)", "Gamma         2.2"}},
         {"icc_table.tif", "TIFF", {
             "Color space   made up", "ICC profile   version 2.0, RGB"}},
         {"s420.jpg", "JPEG", {"Compression   JPEG, baseline, chroma 4:2:0"}},
@@ -752,6 +758,7 @@ static void test_info_system(const char *dir)
         void *data = test_read_file(path, &size);
         struct system_info info = {
             .format = files[n].format, .icc = made_up, .photometric = -1,
+            .exif_space = strcmp(files[n].name, "exif.jpg") ? 0 : 2,
         };
         if (!CHECK(data))
             continue;
@@ -759,6 +766,30 @@ static void test_info_system(const char *dir)
         for (int i = 0; i < 4 && files[n].lines[i]; i++)
             check_line(files[n].lines[i], __LINE__);
         free(data);
+    }
+
+    // Segments after the size count too, but not those after the pixels, and
+    // not other kinds of APP2.
+    static const char start[] = "\xff\xd8\xff\xc0\0\x0b\x08\0\1\0\1\1\1\x11";
+    static const struct {
+        char data[24];
+        bool has_icc;
+    } segments[] = {
+        {"\xff\xe2\0\x10ICC_PROFILE\0\1\1", true},
+        {"\xff\xe2\0\x10ICC_PROFILX\0\1\1", false},
+        {"\xff\xe1\0\x10ICC_PROFILE\0\1\1", false},
+        {"\xff\xda\0\2\xff\xe2\0\x10ICC_PROFILE\0\1\1", false},
+    };
+    for (size_t n = 0; n < COUNT(segments); n++) {
+        // A 0 for the table of the only component comes before the segment.
+        char data[sizeof(start) + sizeof(segments[n].data)];
+        memcpy(data, start, sizeof(start));
+        memcpy(data + sizeof(start), segments[n].data,
+               sizeof(segments[n].data));
+        struct system_info info = {.format = "JPEG", .icc = made_up};
+        describe(FORMAT_SYSTEM, &info, data, sizeof(data));
+        check_line("Compression   JPEG, baseline, gray", __LINE__);
+        CHECK(has_line("Color space   made up") == segments[n].has_icc);
     }
 
     // Everything that only the system knows, in the right order.

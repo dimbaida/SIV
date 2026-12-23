@@ -23,9 +23,8 @@ exif.jpg
   Resolution    4x3, aspect 4:3 = 1.333
   Pixel format  24bpp BGR
   Compression   JPEG, baseline, chroma 4:4:4
-  Color space   opRGB
-  Gamma         2.199
-  ICC profile   version 2.0, RGB
+  Color space   Adobe RGB (EXIF)
+  Gamma         2.2
   Density       300x300 DPI
   Orientation   EXIF 6 (applied)
   Camera        Test Camera

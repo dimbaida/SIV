@@ -275,6 +275,7 @@ struct jpeg {
     int hor, ver;   // sampling factors of the first component
     int chroma_hor, chroma_ver; // and of the second one
     bool progressive;
+    bool has_icc;
 };
 
 static void read_sof(struct jpeg *jpeg, const struct source *src, uint64_t pos,
@@ -295,7 +296,7 @@ static void read_sof(struct jpeg *jpeg, const struct source *src, uint64_t pos,
 
 static void read_jpeg(struct jpeg *jpeg, const struct source *src)
 {
-    uint8_t head[4];
+    uint8_t head[4], name[12];
     uint64_t pos = 2;
     if (!read_at(src, 0, head, 2) || memcmp(head, "\xff\xd8", 2))
         return;
@@ -317,8 +318,11 @@ static void read_jpeg(struct jpeg *jpeg, const struct source *src)
             return;
         // 0xc4, 0xc8 and 0xcc are something else.
         if (marker == 0xc0 || (marker > 0xc0 && marker < 0xd0 && marker % 4)) {
-            read_sof(jpeg, src, pos + 4, len - 2, marker);
-            return;
+            if (!jpeg->components)
+                read_sof(jpeg, src, pos + 4, len - 2, marker);
+        } else if (marker == 0xe2 && len >= 2 + sizeof(name)) {
+            jpeg->has_icc |= read_at(src, pos + 4, name, sizeof(name)) &&
+                             !memcmp(name, "ICC_PROFILE", sizeof(name));
         }
         pos += 2 + len;
     }
@@ -373,7 +377,7 @@ static void add_tiff(struct info *s, const struct system_info *info)
 }
 
 // has_icc is whether the file really has a profile, as far as that is known.
-// Decoders make one up from other values.
+// Decoders make one up from other values, for example from EXIF or gAMA.
 static void add_color(struct info *s, const struct system_info *info,
                       const struct png *png, bool has_icc)
 {
@@ -477,7 +481,8 @@ static void add_system(struct info *s, const struct system_info *info,
         add_jpeg(s, &jpeg);
     if (!strcmp(info->format, "TIFF"))
         add_tiff(s, info);
-    add_color(s, info, &png, !is_png || png.has_icc);
+    add_color(s, info, &png, is_png ? png.has_icc :
+                             is_jpeg ? jpeg.has_icc : true);
 
     if (is_known(info->dpi_x) && is_known(info->dpi_y)) {
         add(s, "Density", "%.4gx%.4g DPI%s", info->dpi_x, info->dpi_y,

@@ -19,6 +19,7 @@
 #include "describe.h"
 #include "icc.h"
 #include "load.h"
+#include "panel.h"
 #include "view.h"
 
 #define COUNT(a) (sizeof(a) / sizeof(*(a)))
@@ -1247,6 +1248,118 @@ static void test_view_pixel(void)
     check_view_pixel(v, 9, 19, -2, -2);
 }
 
+static bool same(struct rect r, int left, int top, int right, int bottom)
+{
+    return r.left == left && r.top == top && r.right == right &&
+           r.bottom == bottom;
+}
+
+static void test_magnifier_layout(void)
+{
+    struct magnifier m;
+    magnifier_layout(&m, 96, 1000, 800, 100, 100, 150, 80);
+    CHECK(same(m.back[0].rect, 116, 116, 268, 348));
+    CHECK(same(m.back[1].rect, 117, 117, 267, 347));
+    CHECK(same(m.pixels, 117, 117, 267, 267));
+    CHECK(same(m.text, 117, 267, 267, 347));
+    CHECK(same(m.front[0].rect, 186, 117, 187, 267));
+    CHECK(same(m.front[1].rect, 117, 186, 267, 187));
+    CHECK(same(m.front[8].rect, 99, 99, 102, 102) && !m.front[8].gray);
+    CHECK(same(m.front[9].rect, 100, 100, 101, 101) && m.front[9].gray == 1);
+
+    // No space on the right and below, and a window that is too small.
+    magnifier_layout(&m, 96, 1000, 800, 990, 790, 150, 80);
+    CHECK(m.back[0].rect.left == 822 && m.back[0].rect.top == 542);
+    magnifier_layout(&m, 96, 50, 50, 25, 25, 150, 80);
+    CHECK(m.back[0].rect.left == 0 && m.back[0].rect.top == 0);
+}
+
+static void test_magnifier_text(void)
+{
+    char buf[256];
+    struct image *img = image_alloc(4, 5, DEPTH_U8);
+    if (!CHECK(img))
+        return;
+    memset(img->pixels, 0, image_pixel_size(img) * 4 * 5);
+    memcpy((uint8_t *)img->pixels + (4 * 4 + 3) * 4,
+           (uint8_t[]){255, 128, 0, 51}, 4);
+    magnifier_text(buf, sizeof(buf), img, 3, 4);
+    CHECK(!strcmp(buf, "X 3  Y 4             \n"
+                       "R   255  1           \n"
+                       "G   128  0.501961    \n"
+                       "B     0  0           \n"
+                       "A    51  0.2         "));
+    magnifier_text(buf, sizeof(buf), img, -1, 0);
+    CHECK(!strcmp(buf, "X -1  Y 0            \nR\nG\nB\nA"));
+    image_free(img);
+
+    img = image_alloc(1, 1, DEPTH_F32);
+    if (!CHECK(img))
+        return;
+    // NaN with the sign bit, which printf() may show.
+    memcpy(img->pixels,
+           (uint32_t[]){0xffc00000, 0x7f800000, 0xff800000, 0x3f800000}, 16);
+    magnifier_text(buf, sizeof(buf), img, 0, 0);
+    CHECK(!strcmp(buf, "X 0  Y 0             \n"
+                       "R     0  nan         \n"
+                       "G   255  inf         \n"
+                       "B     0  -inf        \n"
+                       "A   255  1           "));
+    image_free(img);
+}
+
+static void test_histogram_text(void)
+{
+    static struct histogram h;
+    char buf[512];
+    for (int c = 0; c < 4; c++) {
+        h.min[c] = 0;
+        h.max[c] = 1;
+    }
+    h.min[0] = INFINITY; // nothing but NaN
+    h.max[0] = -INFINITY;
+    h.min[1] = -INFINITY;
+    h.max[1] = INFINITY;
+    h.min[2] = -0.25f;
+    h.max[2] = 1234.5678f;
+    h.below[2] = 1;
+    h.above[2] = 3;
+
+    struct image *img = image_alloc(2, 2, DEPTH_F16);
+    if (!CHECK(img))
+        return;
+    histogram_text(buf, sizeof(buf), img, &h);
+    CHECK(!strcmp(buf, "        min       max      <0      >1\n"
+                       "R       nan       nan   0.00%   0.00%\n"
+                       "G      -inf       inf   0.00%   0.00%\n"
+                       "B     -0.25      1235  25.00%  75.00%\n"
+                       "A         0         1   0.00%   0.00%"));
+    // Cut off, but still a string.
+    histogram_text(buf, 40, img, &h);
+    CHECK(strlen(buf) == 39);
+    img->depth = DEPTH_U8;
+    histogram_text(buf, sizeof(buf), img, &h);
+    CHECK(!strncmp(buf, "        min       max\nR       nan       nan\n",
+                   44));
+    image_free(img);
+}
+
+static void test_histogram_heights(void)
+{
+    static struct histogram h;
+    static float v[HIST_BINS][4];
+    h.bins[0][0] = 1000; // the ends don't count for the height
+    h.bins[0][5] = 10;
+    h.bins[0][6] = 5;
+    h.bins[1][7] = 1;    // red, green and blue have the same scale
+    h.bins[3][8] = 1000; // alpha has its own
+    h.bins[3][9] = 1;    // never invisible
+    histogram_heights(&h, v);
+    CHECK(v[0][0] == 1 && v[5][0] == 1 && v[6][0] == 0.5f);
+    CHECK(v[7][1] == 0.1f && v[8][3] == 1 && v[9][3] == 0.01f);
+    CHECK(v[10][0] == 0);
+}
+
 int main(int argc, char **argv)
 {
     bool info = argc == 4 && !strcmp(argv[3], "info");
@@ -1284,6 +1397,10 @@ int main(int argc, char **argv)
         test_view_resize();
         test_view_origin();
         test_view_pixel();
+        test_magnifier_layout();
+        test_magnifier_text();
+        test_histogram_text();
+        test_histogram_heights();
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

@@ -6,7 +6,7 @@
 #include <dxgi1_2.h>
 #include <windows.h>
 
-#include "cursor.h"
+#include "panel.h"
 #include "render.h"
 
 #include "ps_histogram.h"
@@ -14,11 +14,6 @@
 #include "ps_solid.h"
 #include "ps_text.h"
 #include "vs_quad.h"
-
-#define MAG_PIXELS 15 // odd, so that there is one in the center
-#define MAG_CELL 10   // size of a magnified pixel at 96 DPI
-
-#define HIST_H 128 // at 96 DPI
 
 #define UPLOAD_MAX ((size_t)512 << 20)
 
@@ -401,25 +396,8 @@ bool render_set_image(struct render *r, const struct image *img,
 
 void render_set_histogram(struct render *r, const struct histogram *hist)
 {
-    // Often most of the image is black or white, which would make everything
-    // else too small to see. So the ends don't count, and get cut off.
-    uint32_t peaks[4] = {0};
-    for (int c = 0; c < 4; c++) {
-        for (int n = 1; n < HIST_BINS - 1; n++)
-            peaks[c] = max(peaks[c], hist->bins[c][n]);
-    }
-    uint32_t rgb = max(peaks[0], max(peaks[1], peaks[2]));
-
     float heights[HIST_BINS][4];
-    for (int c = 0; c < 4; c++) {
-        uint32_t peak = max(c < 3 ? rgb : peaks[c], 1);
-        for (int n = 0; n < HIST_BINS; n++) {
-            // Bins that aren't empty are always visible.
-            uint32_t count = hist->bins[c][n];
-            float h = min((float)count / peak, 1);
-            heights[n][c] = count ? max(h, 0.01f) : 0;
-        }
-    }
+    histogram_heights(hist, heights);
     ID3D11DeviceContext_UpdateSubresource(r->ctx,
             (ID3D11Resource *)r->hist_tex, 0, NULL, heights, 0, 0);
 }
@@ -456,13 +434,13 @@ static void draw_text(struct render *r, struct text *t, int x, int y, float box)
     draw_quad(r, r->ps_text, t->srv, x, y, t->w, t->h, c);
 }
 
-static void draw_solid(struct render *r, int x, int y, int w, int h,
-                       float gray, float alpha)
+static void draw_solid(struct render *r, const struct shape *s)
 {
     // Premultiplied alpha.
-    float g = gray * alpha;
-    struct constants c = {.color = {g, g, g, alpha}};
-    draw_quad(r, r->ps_solid, NULL, x, y, w, h, c);
+    float g = s->gray * s->alpha;
+    struct constants c = {.color = {g, g, g, s->alpha}};
+    draw_quad(r, r->ps_solid, NULL, s->rect.left, s->rect.top,
+              s->rect.right - s->rect.left, s->rect.bottom - s->rect.top, c);
 }
 
 static void draw_histogram(struct render *r, const struct frame *f)
@@ -470,15 +448,14 @@ static void draw_histogram(struct render *r, const struct frame *f)
     struct text *t = &r->hist_text;
     text_update(r, t, f->hist_text, RGB(255, 255, 255));
 
-    // Every bin has the same width in pixels.
-    int w = HIST_BINS * max((r->dpi + 48) / 96, 1);
-    int h = HIST_H * r->dpi / 96;
+    struct rect bars = histogram_rect(r->dpi, r->h);
     struct constants c = {
         .src = {0, 0, HIST_BINS, 1},
         .channel = f->channel,
     };
-    draw_text(r, t, 0, r->h - h - t->h, 0.8f);
-    draw_quad(r, r->ps_histogram, r->hist_srv, 0, r->h - h, w, h, c);
+    draw_text(r, t, bars.left, bars.top - t->h, 0.8f);
+    draw_quad(r, r->ps_histogram, r->hist_srv, bars.left, bars.top,
+              bars.right - bars.left, bars.bottom - bars.top, c);
 }
 
 static void draw_magnifier(struct render *r, const struct frame *f)
@@ -486,27 +463,11 @@ static void draw_magnifier(struct render *r, const struct frame *f)
     struct text *t = &r->values;
     text_update(r, t, f->values, RGB(255, 255, 255));
 
-    int cell = MAG_CELL * r->dpi / 96;
-    int size = cell * MAG_PIXELS;
-    int gap = 16 * r->dpi / 96;
-    int line = max(r->dpi / 96, 1);
-    int w = max(size, t->w) + line * 2, h = size + t->h + line * 2;
-
-    // Below and right of the cursor, or on the other side if there's no space.
-    int x = f->cx + gap, y = f->cy + gap;
-    if (x + w > r->w)
-        x = f->cx - gap - w;
-    if (y + h > r->h)
-        y = f->cy - gap - h;
-    x = max(min(x, r->w - w), 0);
-    y = max(min(y, r->h - h), 0);
-
-    // The border is what's left of the lighter rectangle.
-    draw_solid(r, x, y, w, h, 0.6f, 1);
-    draw_solid(r, x + line, y + line, w - line * 2, h - line * 2, 0.12f, 1);
-    draw_text(r, t, x + line, y + line + size, 0);
-    x += (w - size) / 2;
-    y += line;
+    struct magnifier m;
+    magnifier_layout(&m, r->dpi, r->w, r->h, f->cx, f->cy, t->w, t->h);
+    draw_solid(r, &m.back[0]);
+    draw_solid(r, &m.back[1]);
+    draw_text(r, t, m.text.left, m.text.top, 0);
 
     int half = MAG_PIXELS / 2;
     struct constants c = {
@@ -516,28 +477,12 @@ static void draw_magnifier(struct render *r, const struct frame *f)
         .is_linear = r->is_linear,
         .nearest = 1,
     };
-    draw_quad(r, r->ps_image, r->srv, x, y, size, size, c);
+    draw_quad(r, r->ps_image, r->srv, m.pixels.left, m.pixels.top,
+              m.pixels.right - m.pixels.left, m.pixels.bottom - m.pixels.top,
+              c);
 
-    // Lines on both sides of the center row and column. Each is dark with a
-    // light edge, to be visible on any image.
-    int a = half * cell, b = a + cell;
-    int pos[4][2] = {{a - line, 0}, {b, 0}, {a - line * 2, 1}, {b + line, 1}};
-    for (int n = 0; n < 4; n++) {
-        float gray = (float)pos[n][1], alpha = gray ? 0.25f : 0.7f;
-        draw_solid(r, x + pos[n][0], y, line, size, gray, alpha);
-        draw_solid(r, x, y + pos[n][0], size, line, gray, alpha);
-    }
-
-    RECT rects[CURSOR_RECTS];
-    cursor_rects(r->dpi, rects);
-    for (int n = 0; n < CURSOR_RECTS; n++) {
-        RECT rc = rects[n];
-        OffsetRect(&rc, f->cx, f->cy);
-        draw_solid(r, rc.left - 1, rc.top - 1, rc.right - rc.left + 2,
-                   rc.bottom - rc.top + 2, 0, 1);
-        draw_solid(r, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
-                   1, 1);
-    }
+    for (int n = 0; n < (int)ARRAYSIZE(m.front); n++)
+        draw_solid(r, &m.front[n]);
 }
 
 void render_draw(struct render *r, const struct frame *f)

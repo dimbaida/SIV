@@ -1,7 +1,8 @@
 # SIV
 
 SIV (Simple Image Viewer) is a small, fast image viewer for looking at channels
-and exact pixel values.
+and exact pixel values. There is only a Windows version so far; a Mac version
+is planned.
 
     SIV.exe [image]
 
@@ -47,8 +48,44 @@ white areas don't hide the rest.
 
 ## Building
 
-Run `build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
+Run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
 component.
+
+GitHub also builds every pull request and every push to `main`. `SIV.exe` is
+under "Artifacts" on the page of each run.
 
 Uses [stb_image](https://github.com/nothings/stb) and
 [tinyexr](https://github.com/syoyo/tinyexr), see `third_party`.
+
+## Development
+
+- `win/`: the Windows app.
+- `mac/`: the Mac app, not started yet.
+- `third_party/`: libraries by other people, used by both.
+
+Code that both apps use goes in `core/`, which is added with the first such
+code. Its rules:
+
+- `core/` is plain C11. It has no Windows or Apple headers and never calls the
+  apps; the apps call it.
+- The apps open files. `core/` gets bytes and returns pixels or text.
+- Text in `core/` is UTF-8 `char`, not `wchar_t`, which is 2 bytes on Windows
+  and 4 on a Mac. The Windows app converts at the border.
+- The apps handle threads and the number of CPU cores. For example, `core/`
+  counts one band of a histogram, and each app runs the bands on its own thread
+  pool.
+- Code moves in small steps. Each step switches Windows to the shared version
+  and deletes the old one, so there are never two copies.
+- Every move to `core/` comes with a test that runs on both systems and compares
+  exact pixel values.
+
+Likely to move, in this order: pixel access, EXR/HDR/TGA decoding, histogram
+counting, zoom and pan, file info parsing. Windows, rendering, text drawing,
+file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
+
+Daily work:
+
+- `main` always builds. Features use short branches that are merged and deleted.
+- A change to `core/` has to build on both systems before it is merged.
+- The apps may get features at different times. Differences are listed in this
+  README.

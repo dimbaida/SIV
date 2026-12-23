@@ -626,6 +626,28 @@ static struct pixel cell_at(struct picture pic, const struct magnifier *m,
               m->pixels.top + y * cell + cell / 2);
 }
 
+// The brightest value of the first line of text in r, and of all others.
+static void line_brightness(struct picture pic, struct rect r, int *first,
+                            int *rest)
+{
+    *first = *rest = 0;
+    int lines = 0;
+    bool before = false;
+    for (int y = r.top; y < r.bottom; y++) {
+        int row = 0;
+        for (int x = r.left; x < r.right; x++)
+            row = MAX(row, at(pic, x, y).g);
+        // More than what is behind the values.
+        bool text = row > 40;
+        lines += text && !before;
+        before = text;
+        if (text && lines == 1)
+            *first = MAX(*first, row);
+        else if (text)
+            *rest = MAX(*rest, row);
+    }
+}
+
 static void test_magnifier(void)
 {
     uint8_t colors[SIDE * SIDE][4];
@@ -660,13 +682,13 @@ static void test_magnifier(void)
             fprintf(stderr, "floats %d, scale %d, channel %d\n", floats, scale,
                     channel);
 
-        // All lines of the text are white. Thin ones are darker at scale 1.
-        int white = 0, middle = (m.text.top + m.text.bottom) / 2;
-        for (int y = middle; ok && y < m.text.bottom; y++) {
-            for (int x = m.text.left; x < m.text.right; x++)
-                white += at(pic, x, y).g > (scale == 2 ? 254 : 150);
+        // Thin lines don't cover any pixel completely at scale 1.
+        if (ok && scale == 2) {
+            int first, rest;
+            line_brightness(pic, m.text, &first, &rest);
+            // 200, and what is visible of the gray background through it.
+            CHECK(first == 255 && rest == 207);
         }
-        CHECK(white > 20);
         // The cursor covers the pixel that it is at.
         CHECK(is_gray(at(pic, f.cx, f.cy), 255, 0));
         free(pic.pixels);
@@ -853,14 +875,60 @@ static void test_histogram(void)
         }
         CHECK(ok);
 
-        // The text is directly above, in white and also in a box.
-        int bright = 0;
-        for (int y = r.top - 40 * scale; y < r.top; y++) {
-            for (int x = r.left; x < r.right; x++)
-                bright += at(pic, x, y).g > 150;
+        // The text is directly above, and also in a box.
+        if (!white && scale == 2) {
+            struct rect above = {r.left, r.top - 80, r.right, r.top};
+            int first, rest;
+            line_brightness(pic, above, &first, &rest);
+            CHECK(first == 255 && rest == 200);
         }
-        CHECK(white || bright > 20);
         CHECK(is_gray(at(pic, r.left, r.top - 1), back, 1));
+        free(pic.pixels);
+    }
+}
+
+// Bars start at the bottom and are as high as their part of the highest one.
+static void test_histogram_heights(void)
+{
+    static const struct {
+        int bin;
+        uint32_t red, green, blue;
+    } bins[] = {
+        {20, 1000, 1000, 1000}, {21, 500, 500, 500}, {22, 250, 250, 250},
+        {23, 0, 0, 0}, {30, 750, 250, 0}, {31, 250, 1000, 500},
+    };
+    enum { BINS = sizeof(bins) / sizeof(*bins) };
+    static struct histogram hist;
+    for (int n = 0; n < BINS; n++) {
+        hist.bins[0][bins[n].bin] = bins[n].red;
+        hist.bins[1][bins[n].bin] = bins[n].green;
+        hist.bins[2][bins[n].bin] = bins[n].blue;
+    }
+    [render setHistogram:&hist];
+    show_white();
+    for (int scale = 1; scale <= 2; scale++) {
+        [render setScale:scale];
+        struct frame f = frame_at(true, 0, 0, 10000, 0);
+        f.histogram = @"M";
+        struct picture pic = draw(f, nil, WIN_W, WIN_H);
+        struct rect r = histogram_rect(96 * scale, WIN_H);
+        int w = (r.right - r.left) / HIST_BINS, h = r.bottom - r.top;
+        for (int n = 0; n < BINS; n++) {
+            bool ok = true;
+            for (int y = 0; y < h; y++) {
+                // The white image is visible through the box.
+                int above = (h - 1 - y) * 1000 / h;
+                int red = above < (int)bins[n].red ? 255 : 51;
+                int green = above < (int)bins[n].green ? 255 : 51;
+                int blue = above < (int)bins[n].blue ? 255 : 51;
+                for (int x = 0; x < w; x++) {
+                    ok &= is_rgb(at(pic, r.left + bins[n].bin * w + x,
+                                    r.top + y), red, green, blue, 1);
+                }
+            }
+            if (!CHECK(ok))
+                fprintf(stderr, "scale %d, bin %d\n", scale, bins[n].bin);
+        }
         free(pic.pixels);
     }
 }
@@ -967,6 +1035,41 @@ static void test_info(void)
     free(wide.pixels);
 }
 
+// Otherwise, the columns of the panels wouldn't line up.
+static void test_fixed_width(void)
+{
+    [render setScale:1];
+    show_white();
+    int info[2] = {0}, histogram[2] = {0}, values[2] = {0};
+    for (int n = 0; n < 2; n++) {
+        // Wider than the magnified pixels.
+        NSString *text = [@"" stringByPaddingToLength:40
+                                           withString:n ? @"M" : @"i"
+                                      startingAtIndex:0];
+        struct frame f = frame_at(true, 0, 0, 10000, 0);
+        f.info = f.histogram = text;
+        struct picture pic = draw(f, nil, WIN_W, WIN_H);
+        int above = histogram_rect(96, WIN_H).top - 1;
+        for (int x = 0; x < WIN_W; x++) {
+            info[n] += !is_gray(at(pic, x, 0), 255, 0);
+            histogram[n] += !is_gray(at(pic, x, above), 255, 0);
+        }
+        free(pic.pixels);
+
+        f = magnifier_at(0, 0, WIN_W / 2, WIN_H / 2, 0);
+        f.values = text;
+        pic = draw(f, nil, WIN_W, WIN_H);
+        struct magnifier m;
+        int text_h;
+        find_magnifier(pic, f, 1, &m, &values[n], &text_h);
+        CHECK(values[n] > m.pixels.right - m.pixels.left);
+        free(pic.pixels);
+    }
+    CHECK(info[0] > 0 && info[0] == info[1]);
+    CHECK(histogram[0] > 0 && histogram[0] == histogram[1]);
+    CHECK(values[0] == values[1]);
+}
+
 // Without memory for text or a histogram, the rest is still drawn.
 static void test_without_text(NSString *source)
 {
@@ -1052,9 +1155,11 @@ int main(int argc, char **argv)
         test_magnifier_lines();
         test_hidden();
         test_histogram();
+        test_histogram_heights();
         test_histogram_channels();
         test_histogram_in_flight();
         test_info();
+        test_fixed_width();
         test_without_text(source);
         test_broken_shader();
     }

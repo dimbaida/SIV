@@ -8,8 +8,9 @@ Small, fast, native image viewer for checking channels and exact pixel values.
 - The Windows app (Win32, Direct3D 11, WIC) is in `win/`.
 - The Mac app (Cocoa, Metal, ImageIO) is in `mac/`. It has no magnifier,
   histogram or file information yet, and wasn't tried on macOS 14 or 15.
-- `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting and zoom.
-  Both apps use it. Windows with it was checked on a PC on 2026-12-23.
+- `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting, zoom and
+  the text of the file information, which only Windows shows so far. Windows
+  with all but the file information was checked on a PC on 2026-12-23.
 - Read `docs/superpowers/specs/2026-12-23-mac-app-design.md` before Mac work or
   moving code to `core/`.
 

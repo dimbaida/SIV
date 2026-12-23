@@ -40,7 +40,14 @@ build/mac/tests/dump histogram $SAMPLES >build/mac/tests/histogram.txt || {
     echo "dump histogram failed, histogram.txt ends at the file before."
     exit 1
 }
-for name in core histogram; do
+# What the app reads itself. The other formats need its code for ImageIO.
+INFO=$(ls tests/samples/* tests/info/* | grep -i -e '\.exr$' -e '\.hdr$' \
+    -e '\.tga$')
+build/mac/tests/dump info $INFO >build/mac/tests/info.txt || {
+    echo "dump info failed, info.txt ends at the file before."
+    exit 1
+}
+for name in core histogram info; do
     diff build/mac/tests/$name.txt tests/golden/$name.txt || {
         echo "build/mac/tests/$name.txt is not the same as" \
             "tests/golden/$name.txt."
@@ -53,18 +60,32 @@ echo "Testing core/..."
 $GUARD build/mac/tests/test_core tests/samples 2>&1 |
     { grep -v ^GuardMalloc || true; }
 
+# damaged LOG DIR [info]
+# Tests damaged versions of the samples in DIR that are in $NAMES. One process
+# for each sample. Whether it passed is in its last line.
+damaged()
+{
+    local log name
+    echo "$NAMES" | xargs -P "$JOBS" -I{} sh -c "$GUARD \
+        build/mac/tests/test_core $2 {} ${3:-} \
+        >build/mac/tests/$1_{}.txt || true" 2>&1 |
+        grep -v ^GuardMalloc || true
+    for name in $NAMES; do
+        log=build/mac/tests/$1_$name.txt
+        if [ "$(tail -n 1 "$log")" != passed ]; then
+            echo "Damaged versions of $name failed, $log ends with:"
+            tail -n 1 "$log"
+            exit 1
+        fi
+        echo "$name: $(grep -c : "$log") passed"
+    done
+}
+
 echo "Testing damaged files..."
-DAMAGED=$(cd tests/samples && ls exr_* hdr_* tga_*)
-# One process for each sample. Whether it passed is in its last line.
-echo "$DAMAGED" | xargs -P "$JOBS" -I{} sh -c "$GUARD \
-    build/mac/tests/test_core tests/samples {} \
-    >build/mac/tests/damaged_{}.txt || true" 2>&1 | grep -v ^GuardMalloc || true
-for name in $DAMAGED; do
-    log=build/mac/tests/damaged_$name.txt
-    if [ "$(tail -n 1 "$log")" != passed ]; then
-        echo "Damaged versions of $name failed, $log ends with:"
-        tail -n 1 "$log"
-        exit 1
-    fi
-    echo "$name: $(grep -c : "$log") passed"
-done
+NAMES=$(cd tests/samples && ls exr_* hdr_* tga_*)
+damaged damaged tests/samples
+
+echo "Testing the file information of damaged files..."
+damaged info tests/samples info
+NAMES=$(cd tests/info && ls)
+damaged info tests/info info

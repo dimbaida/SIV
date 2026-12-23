@@ -1,6 +1,7 @@
 // Runs the code in core/.
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "decode.h"
 #include "load.h"
@@ -40,11 +41,48 @@ struct image *test_load(const char *path, char *err, size_t err_len)
     return img;
 }
 
-// core/ doesn't describe files yet.
+void test_count_read(int *reads)
+{
+    // The largest header that tinyexr accepts needs 16384.
+    if (++*reads > 20000) {
+        printf("too many reads\n");
+        exit(1);
+    }
+}
+
+static bool read_memory(void *user, uint64_t pos, void *dst, size_t len)
+{
+    struct test_memory *memory = user;
+    test_count_read(&memory->reads);
+    if (pos > memory->size || len > memory->size - pos)
+        return false;
+    memcpy(dst, (const char *)memory->data + pos, len);
+    return true;
+}
+
+struct source test_source(struct test_memory *memory)
+{
+    return (struct source){memory, memory->size, read_memory};
+}
+
 void test_info(const char *path, char *buf, size_t len)
 {
-    (void)path;
-    snprintf(buf, len, "not available");
+    enum image_format format = image_format(path);
+    if (format == FORMAT_NONE || format == FORMAT_SYSTEM) {
+        snprintf(buf, len, "not available");
+        return;
+    }
+    struct test_memory memory = {0};
+    void *data = test_read_file(path, &memory.size);
+    if (!data) {
+        describe_error("can't read the file", buf, len);
+        return;
+    }
+    memory.data = data;
+    struct source src = test_source(&memory);
+    struct date unknown = {0};
+    describe_image(format, &src, &unknown, buf, len);
+    free(data);
 }
 
 // Two parts, like two threads of an app.

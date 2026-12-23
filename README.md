@@ -107,7 +107,7 @@ opens, but not the next one.
 ## Development
 
 - `core/`: code for both apps: pixel access, EXR/HDR/TGA decoding, histogram
-  counting and zoom.
+  counting, file information and zoom.
 - `win/`: the Windows app.
 - `mac/`: the Mac app, with its own tests in `mac/tests`.
 - `tests/`: tests with sample images. The expected results are in
@@ -121,7 +121,9 @@ and parts of the Windows app.
 The rules for `core/`:
 
 - `core/` is plain C11. It has no Windows or Apple headers and never calls the
-  apps; the apps call it.
+  apps; the apps call it. The one exception is `struct source`: file information
+  can be anywhere in a file of several GB, so `core/` reads it with a function
+  of the app.
 - The apps open files. `core/` gets bytes and returns pixels or text.
 - Text in `core/` is UTF-8 `char`, not `wchar_t`, which is 2 bytes on Windows
   and 4 on a Mac. The Windows app converts at the border.
@@ -131,10 +133,10 @@ The rules for `core/`:
 - Code moves in small steps. Each step switches Windows to the shared version
   and deletes the old one, so there are never two copies.
 - Every move to `core/` comes with a test that runs on both systems and compares
-  exact pixel values.
+  exact pixel values or text.
 
-Likely to move next: file info parsing. Window handling, rendering, text
-drawing, file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
+Window handling, rendering, text drawing, file dialogs and the
+PNG/JPG/TIFF/GIF/BMP decoders stay native.
 
 Daily work:
 

@@ -2,6 +2,9 @@
 //
 //   test_core tests/samples              everything except damaged files
 //   test_core tests/samples exr_zip.exr  damaged versions of this sample
+//   test_core tests/info icc.jpg info    their file information
+//
+// The first one also reads tests/info.
 //
 // Ends with the line "passed". With damaged files, the last line shows which
 // one it was if it crashes.
@@ -10,8 +13,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "decode.h"
+#include "describe.h"
+#include "icc.h"
 #include "load.h"
 #include "view.h"
 
@@ -450,6 +456,610 @@ done:
     free(data);
 }
 
+static char info_text[3 * 4096];
+
+// info is only for FORMAT_SYSTEM.
+static void describe(enum image_format format, const struct system_info *info,
+                     const void *data, size_t size)
+{
+    static const struct date unknown;
+    struct test_memory memory = {data, size, 0};
+    struct source src = test_source(&memory);
+    if (format == FORMAT_SYSTEM)
+        describe_system(info, &src, &unknown, info_text, sizeof(info_text));
+    else
+        describe_image(format, &src, &unknown, info_text, sizeof(info_text));
+}
+
+static bool has_line(const char *line)
+{
+    size_t len = strlen(line);
+    for (const char *p = info_text; p; p = strchr(p, '\n')) {
+        p += *p == '\n';
+        if (!strncmp(p, line, len) && (!p[len] || p[len] == '\n'))
+            return true;
+    }
+    return false;
+}
+
+static void check_line(const char *line, int source_line)
+{
+    if (!check(has_line(line), "has_line()", source_line))
+        fprintf(stderr, "no \"%s\" in:\n%s\n", line, info_text);
+}
+
+static void describe_hdr(const char *name, const char *value)
+{
+    char data[1024];
+    snprintf(data, sizeof(data), "#?RADIANCE\n%s=%s\n\n-Y 3 +X 4\n", name,
+             value);
+    describe(FORMAT_HDR, NULL, data, strlen(data));
+}
+
+#define CHECK_LINE(name, value, line) \
+    (describe_hdr(name, value), check_line(line, __LINE__))
+
+// A letter of 2 bytes.
+#define ZH "\xd0\x96"
+#define ZH10 ZH ZH ZH ZH ZH ZH ZH ZH ZH ZH
+
+static void test_info_text(void)
+{
+    CHECK_LINE("owner", ZH "\t1", "owner         " ZH " 1");
+    CHECK_LINE("owner", "a\xff" "b", "owner         a?b");
+    CHECK_LINE("owner", "\r1 \r", "owner          1");
+    // Cut off, overlong, a surrogate and more than U+10FFFF.
+    CHECK_LINE("owner", "\xd0", "owner         ?");
+    CHECK_LINE("owner", "\xe2\x82" "a", "owner         ??a");
+    CHECK_LINE("owner", "\xc0\x80", "owner         ??");
+    CHECK_LINE("owner", "\xed\xa0\x80", "owner         ???");
+    CHECK_LINE("owner", "\xf4\x90\x80\x80", "owner         ????");
+    CHECK_LINE("owner", "\xf0\x9f\x98\x80", "owner         \xf0\x9f\x98\x80");
+    // U+0085, U+2028 and U+2029 are line breaks too.
+    CHECK_LINE("owner", "1\xc2\x85" "2\xe2\x80\xa8" "3\xe2\x80\xa9" "4",
+               "owner         1 2 3 4");
+
+    // Lengths are in characters, not in bytes.
+    CHECK_LINE("owner", ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH ZH,
+               "owner         " ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH ZH);
+    CHECK_LINE("owner", ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH10 ZH10,
+               "owner         " ZH10 ZH10 ZH10 ZH10 ZH10 ZH10
+               ZH ZH ZH ZH ZH ZH ZH ZH ZH "...");
+    CHECK_LINE(ZH "\t" ZH, "1", ZH " " ZH "           1");
+    CHECK_LINE("fourteen chars", "1", "fourteen chars 1");
+    describe_hdr("owner", " \t ");
+    CHECK(!strstr(info_text, "owner"));
+}
+
+static void test_info_buffer(void)
+{
+    static const char data[] = "#?RADIANCE\n" ZH ZH "=" ZH ZH ZH "\n\n";
+    static const struct date unknown;
+    describe(FORMAT_HDR, NULL, data, sizeof(data) - 1);
+    size_t full = strlen(info_text);
+    for (size_t len = 0; len <= full + 1; len++) {
+        char *buf = malloc(len);
+        if (!CHECK(buf || !len))
+            return;
+        struct test_memory memory = {data, sizeof(data) - 1, 0};
+        struct source src = test_source(&memory);
+        describe_image(FORMAT_HDR, &src, &unknown, buf, len);
+        if (len) {
+            // Everything that fits, without a part of a character.
+            size_t got = strlen(buf);
+            CHECK(got < len && got + 2 >= len);
+            CHECK(!strncmp(buf, info_text, got));
+            CHECK((info_text[got] & 0xc0) != 0x80);
+        }
+        free(buf);
+    }
+    describe_error("can't open\nthe file", info_text, 200);
+    CHECK(!strcmp(info_text, "Error         can't open the file"));
+}
+
+static bool read_nothing(void *user, uint64_t pos, void *dst, size_t len)
+{
+    (void)user, (void)pos, (void)dst, (void)len;
+    return false;
+}
+
+static void test_info_file(void)
+{
+    static const struct {
+        uint64_t size;
+        const char *line;
+    } sizes[] = {
+        {0, "File size     0 bytes"},
+        {1023, "File size     1023 bytes"},
+        {1024, "File size     1.00 KB (1024 bytes)"},
+        {10239, "File size     9.99 KB (10239 bytes)"},
+        {10240, "File size     10.0 KB (10240 bytes)"},
+        // The next three are from the documentation of StrFormatByteSizeW().
+        {23506, "File size     22.9 KB (23506 bytes)"},
+        {2400016, "File size     2.28 MB (2400016 bytes)"},
+        {2400000000, "File size     2.23 GB (2400000000 bytes)"},
+        {1023999, "File size     999 KB (1023999 bytes)"},
+        {1024000, "File size     0.97 MB (1024000 bytes)"},
+        {1ull << 40, "File size     1.00 TB (1099511627776 bytes)"},
+    };
+    struct date date = {2026, 1, 2, 3, 4, 5};
+    for (size_t n = 0; n < COUNT(sizes); n++) {
+        struct source src = {NULL, sizes[n].size, read_nothing};
+        describe_image(FORMAT_TGA, &src, &date, info_text, sizeof(info_text));
+        check_line(sizes[n].line, __LINE__);
+        check_line("Modified      2026-01-02 03:04:05", __LINE__);
+        describe_system(NULL, &src, &date, info_text, sizeof(info_text));
+        check_line("Format        not recognized", __LINE__);
+        check_line(sizes[n].line, __LINE__);
+    }
+    describe(FORMAT_TGA, NULL, "", 0);
+    CHECK(!strstr(info_text, "Modified"));
+}
+
+static void test_info_hdr_size(void)
+{
+    static const struct {
+        const char *size, *line;
+    } lines[] = {
+        {"-Y 3 +X 4", "Resolution    4x3, aspect 4:3 = 1.333"},
+        {"+X 4 -Y 3", "Resolution    4x3, aspect 4:3 = 1.333"},
+        {"-Y 3 +X 2147483647",
+         "Resolution    2147483647x3, 6442.45 MP, aspect 2147483647:3 = "
+         "7.158e+08"},
+        {"-Y 3 +X 2147483648", NULL},
+        {"-Y 3 +X 99999999999999999999", NULL},
+        {"-Y 3 -Y 4", NULL},
+        {"-Y 3 +X -4", NULL},
+        {"-Y 3 +X 0", NULL},
+        {"-Y 3 +X", NULL},
+        {"-Y", NULL},
+        {"", NULL},
+    };
+    for (size_t n = 0; n < COUNT(lines); n++) {
+        char data[128];
+        snprintf(data, sizeof(data), "#?RADIANCE\n\n%s", lines[n].size);
+        describe(FORMAT_HDR, NULL, data, strlen(data));
+        if (lines[n].line)
+            check_line(lines[n].line, __LINE__);
+        else
+            CHECK(!strstr(info_text, "Resolution"));
+        check_line("Gamma         1 (linear)", __LINE__);
+    }
+}
+
+// Writes the same text for numbers on every system, also for these.
+static void test_info_attributes(const char *dir)
+{
+    static const struct {
+        uint32_t bits;
+        const char *line;
+    } floats[] = {
+        {0x7fc00000, "testFloat     nan"}, {0xffc00000, "testFloat     nan"},
+        {0x7f800001, "testFloat     nan"}, {0x7f800000, "testFloat     inf"},
+        {0xff800000, "testFloat     -inf"}, {0x80000000, "testFloat     -0"},
+        {0x7f7fffff, "testFloat     3.40282e+38"},
+    };
+    // Attributes that get shorter than their type, or empty.
+    static const struct {
+        const char *name, *type;
+        int size, remove;
+    } shorter[] = {
+        {"testString", "string", 12, 12}, {"testFloat", "float", 4, 4},
+        {"testFloat", "float", 4, 1}, {"testInt", "int", 4, 4},
+        {"testInt", "int", 4, 3}, {"testV2f", "v2f", 8, 8},
+        {"testV2f", "v2f", 8, 4}, {"testV3f", "v3f", 12, 4},
+        {"testV2i", "v2i", 8, 1}, {"testRational", "rational", 8, 4},
+    };
+    char path[1024];
+    size_t size;
+    snprintf(path, sizeof(path), "%s/../info/attributes.exr", dir);
+    char *data = test_read_file(path, &size);
+    if (!CHECK(data))
+        return;
+    for (size_t n = 0; n < COUNT(shorter); n++) {
+        char *copy = malloc(size);
+        if (!CHECK(copy))
+            break;
+        memcpy(copy, data, size);
+        char *value = find_attribute(copy, size, shorter[n].name,
+                                     shorter[n].type);
+        if (CHECK(value)) {
+            char *end = value + shorter[n].size;
+            move32(value - 4, -shorter[n].remove);
+            memmove(end - shorter[n].remove, end, copy + size - end);
+            describe(FORMAT_EXR, NULL, copy, size - shorter[n].remove);
+            CHECK(!strstr(info_text, shorter[n].name));
+            check_line("zExtraAttribute01 1", __LINE__);
+        }
+        free(copy);
+    }
+    char *value = find_attribute(data, size, "testFloat", "float");
+    for (size_t n = 0; CHECK(value) && n < COUNT(floats); n++) {
+        memcpy(value, &floats[n].bits, 4);
+        describe(FORMAT_EXR, NULL, data, size);
+        check_line(floats[n].line, __LINE__);
+    }
+    free(data);
+}
+
+static void test_info_taken(void)
+{
+    static const char *const unusual[] = {
+        "", "2020", "0000:00:00 00:00:00", "    :  :     :  :  ",
+        "2020:13:02 03:04:05", "2020:00:02 03:04:05", "2020:01:32 03:04:05",
+        "2020:01:00 03:04:05", "2020:01:02 24:04:05", "2020:01:02 03:60:05",
+        "2020:01:02 03:04:60", "2020:01:02 03:04:05 ", "2020-01-02 03:04:05",
+        "2020:01:02 03:04:0",
+    };
+    struct system_info info = {
+        .format = "other", .taken = "2020:01:02 03:04:05",
+    };
+    describe(FORMAT_SYSTEM, &info, "", 0);
+    check_line("Taken         2020-01-02 03:04:05", __LINE__);
+    for (size_t n = 0; n < COUNT(unusual); n++) {
+        snprintf(info.taken, sizeof(info.taken), "%s", unusual[n]);
+        describe(FORMAT_SYSTEM, &info, "", 0);
+        CHECK(!strstr(info_text, "Taken"));
+    }
+}
+
+static void test_info_system(const char *dir)
+{
+    // What a decoder could make up if the file has no profile.
+    static const struct icc made_up = {
+        .valid = true, .name = "made up", .gamma = "7", .space = "RGB ",
+        .major = 2,
+    };
+    static const struct {
+        const char *name, *format;
+        const char *lines[4];
+    } files[] = {
+        {"plain.png", "PNG", {
+            "Stored as     RGB, 8 bits per channel", "Compression   Deflate",
+            "Color space   not specified, shown as sRGB",
+            "Gamma         not specified"}},
+        {"interlaced.png", "PNG", {
+            "Stored as     RGBA, 16 bits per channel, interlaced"}},
+        {"cicp.png", "PNG", {
+            "Color space   Display P3 (cICP)",
+            "Gamma         sRGB curve (about 2.2)"}},
+        {"srgb.png", "PNG", {
+            "Stored as     palette, 8 bits per index", "Color space   sRGB",
+            "Gamma         sRGB curve (about 2.2)",
+            "gAMA chunk    2.2 (stored as 0.45455)"}},
+        {"gamma.png", "PNG", {
+            "Color space   not specified, shown as sRGB",
+            "Gamma         2.2 (stored as 0.45455)"}},
+        {"icc_v2.png", "PNG", {
+            "Color space   made up", "Gamma         7",
+            "ICC profile   version 2.0, RGB"}},
+        {"icc.jpg", "JPEG", {
+            "Color space   made up", "Gamma         7",
+            "ICC profile   version 2.0, RGB",
+            "Compression   JPEG, baseline, chroma 4:4:4"}},
+        {"icc_table.tif", "TIFF", {
+            "Color space   made up", "ICC profile   version 2.0, RGB"}},
+        {"s420.jpg", "JPEG", {"Compression   JPEG, baseline, chroma 4:2:0"}},
+        {"s422.jpg", "JPEG", {"Compression   JPEG, baseline, chroma 4:2:2"}},
+        {"gray.jpg", "JPEG", {"Compression   JPEG, baseline, gray"}},
+        {"progressive.jpg", "JPEG", {
+            "Compression   JPEG, progressive, chroma 4:4:4"}},
+    };
+    for (size_t n = 0; n < COUNT(files); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/../info/%s", dir, files[n].name);
+        void *data = test_read_file(path, &size);
+        struct system_info info = {
+            .format = files[n].format, .icc = made_up, .photometric = -1,
+        };
+        if (!CHECK(data))
+            continue;
+        describe(FORMAT_SYSTEM, &info, data, size);
+        for (int i = 0; i < 4 && files[n].lines[i]; i++)
+            check_line(files[n].lines[i], __LINE__);
+        free(data);
+    }
+
+    // Everything that only the system knows, in the right order.
+    static const struct system_info all = {
+        .format = "TIFF", .w = 4, .h = 3, .pixel_format = "24bpp BGR",
+        .frames = 2, .orientation = 6, .dpi_x = 96, .dpi_y = 96,
+        .dpi_unsure = true, .exif_space = 2, .compression = 5,
+        .photometric = 2, .predictor = true, .planar = true, .tiled = true,
+        .camera = "a\nb", .software = "c", .exposure = 0.004, .aperture = 2.8,
+        .iso = 100, .focal = 35, .taken = "2020:01:02 03:04:05",
+    };
+    describe(FORMAT_SYSTEM, &all, "", 0);
+    CHECK(!strcmp(info_text,
+                  "Format        TIFF\n"
+                  "File size     0 bytes\n"
+                  "Resolution    4x3, aspect 4:3 = 1.333\n"
+                  "Pixel format  24bpp BGR\n"
+                  "Compression   LZW + predictor\n"
+                  "Layout        RGB, planar, tiled\n"
+                  "Color space   Adobe RGB (EXIF)\n"
+                  "Gamma         2.2\n"
+                  "Density       96x96 DPI (or not specified)\n"
+                  "Orientation   EXIF 6 (applied)\n"
+                  "Frames        2, showing the first\n"
+                  "Camera        a b\n"
+                  "Exposure      1/250 s\n"
+                  "Aperture      f/2.8\n"
+                  "ISO           100\n"
+                  "Focal length  35 mm\n"
+                  "Taken         2020-01-02 03:04:05\n"
+                  "Software      c"));
+    // Unknown or impossible values have no line.
+    static const struct system_info none = {
+        .format = "TIFF", .photometric = -1, .is_float = true, .dpi_x = NAN,
+        .dpi_y = NAN, .exposure = INFINITY, .aperture = NAN, .iso = -1,
+    };
+    describe(FORMAT_SYSTEM, &none, "", 0);
+    CHECK(!strcmp(info_text,
+                  "Format        TIFF\n"
+                  "File size     0 bytes\n"
+                  "Color space   not specified, shown as linear\n"
+                  "Gamma         not specified"));
+}
+
+// A file of 4 GB: first start, then pattern again and again.
+struct endless {
+    const char *start, *pattern;
+    size_t start_len, pattern_len;
+    int reads;
+};
+
+static bool read_endless(void *user, uint64_t pos, void *dst, size_t len)
+{
+    struct endless *e = user;
+    test_count_read(&e->reads);
+    for (size_t n = 0; n < len; n++, pos++) {
+        ((char *)dst)[n] = pos < e->start_len ? e->start[pos] :
+            e->pattern[(pos - e->start_len) % e->pattern_len];
+    }
+    return true;
+}
+
+// Not a million reads, and an end.
+static void test_info_endless(void)
+{
+#define TEXT(s) s, sizeof(s) - 1
+    static const struct {
+        enum image_format format;
+        const char *system, *start;
+        size_t start_len;
+        const char *pattern;
+        size_t pattern_len;
+    } files[] = {
+        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"),
+         TEXT("\0\0\0\0tEXt\0\0\0\0")},
+        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"), TEXT("\0")},
+        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xe1\0\2")},
+        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xd0")},
+        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff")},
+        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\0")},
+        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a=b\n")},
+        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a")},
+        {FORMAT_TGA, NULL, TEXT(""), TEXT("TRUEVISION-XFILE.\0")},
+        // Two attributes of 40 MB. tinyexr accepts headers up to 64 MB.
+        {FORMAT_EXR, NULL, TEXT("v/1\1\2\0\0\0a\0b\0\0\0\x80\2"),
+         TEXT("\0")},
+    };
+#undef TEXT
+    static const struct date unknown;
+    for (size_t n = 0; n < COUNT(files); n++) {
+        struct endless e = {
+            files[n].start, files[n].pattern, files[n].start_len,
+            files[n].pattern_len, 0,
+        };
+        struct source src = {&e, 1ull << 32, read_endless};
+        struct system_info info = {.format = files[n].system};
+        if (files[n].format == FORMAT_SYSTEM) {
+            describe_system(&info, &src, &unknown, info_text,
+                            sizeof(info_text));
+        } else {
+            describe_image(files[n].format, &src, &unknown, info_text,
+                           sizeof(info_text));
+        }
+        check_line("File size     4.00 GB (4294967296 bytes)", __LINE__);
+    }
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    for (int n = 0; n < 4; n++)
+        p[n] = (uint8_t)(v >> (24 - 8 * n));
+}
+
+#define PROFILE_SIZE (156 + 2 * 64)
+
+// Each of the two tags has 64 bytes.
+static void make_profile(uint8_t profile[PROFILE_SIZE], const char *name,
+                         size_t name_len, const char *curve, size_t curve_len)
+{
+    memset(profile, 0, PROFILE_SIZE);
+    profile[8] = 4;
+    profile[9] = 0x30;
+    memcpy(profile + 16, "RGB ", 4);
+    memcpy(profile + 36, "acsp", 4);
+    put32(profile + 128, 2);
+    memcpy(profile + 132, "desc", 4);
+    put32(profile + 136, 156);
+    put32(profile + 140, 64);
+    memcpy(profile + 144, "rTRC", 4);
+    put32(profile + 148, 156 + 64);
+    put32(profile + 152, 64);
+    memcpy(profile + 156, name, name_len);
+    memcpy(profile + 156 + 64, curve, curve_len);
+}
+
+// In memory of its exact size, so that reading past the end is seen.
+static struct icc parse_profile(const uint8_t *profile, size_t size)
+{
+    struct icc icc;
+    memset(&icc, 0xff, sizeof(icc));
+    void *copy = malloc(size);
+    if (!CHECK(copy || !size))
+        exit(1);
+    if (size)
+        memcpy(copy, profile, size);
+    icc_parse(&icc, copy, size);
+    free(copy);
+    CHECK(memchr(icc.name, 0, sizeof(icc.name)));
+    CHECK(memchr(icc.gamma, 0, sizeof(icc.gamma)));
+    CHECK(memchr(icc.space, 0, sizeof(icc.space)));
+    return icc;
+}
+
+static void test_icc(void)
+{
+#define TAG(s) s, sizeof(s) - 1
+#define DESC TAG("desc\0\0\0\0\0\0\0\5Test")
+#define LINEAR TAG("curv\0\0\0\0\0\0\0\0")
+    static const struct {
+        const char *name;
+        size_t name_len;
+        const char *curve;
+        size_t curve_len;
+        const char *want_name, *want_gamma;
+    } tags[] = {
+        {DESC, LINEAR, "Test", "1 (linear)"},
+        // One value: 0x233 / 256.
+        {DESC, TAG("curv\0\0\0\0\0\0\0\1\2\x33"), "Test", "2.199"},
+        {DESC, TAG("curv\0\0\0\0\0\0\0\3\0\0\x40\0\xff\xff"), "Test",
+         "about 2.00 (table of 3)"},
+        // The middle says nothing about the exponent here.
+        {DESC, TAG("curv\0\0\0\0\0\0\0\2\0\0\xff\xff"), "Test", "table of 2"},
+        {DESC, TAG("curv\0\0\0\0\0\0\0\3\0\0\0\0\xff\xff"), "Test",
+         "table of 3"},
+        {DESC, TAG("curv\0\0\0\0\0\0\0\3\0\0\xff\xff\xff\xff"), "Test",
+         "table of 3"},
+        {DESC, TAG("curv\0\0\0\0\xff\xff\xff\xff\1\0"), "Test", ""},
+        {DESC, TAG("curv\0\0\0\0\x80\0\0\x1a"), "Test", ""},
+        {DESC, TAG("para\0\0\0\0\0\0\0\0\0\2\x80\0"), "Test", "2.5"},
+        {DESC, TAG("para\0\0\0\0\0\3\0\0\0\2\x66\x66"), "Test",
+         "2.4 with linear part"},
+        {TAG("desc\0\0\0\0\xff\xff\xff\xffTest"), LINEAR, "Test",
+         "1 (linear)"},
+        // Cyrillic, U+1F600 and half of such a pair. 5 units at 28.
+        {TAG("mluc\0\0\0\0\0\0\0\1\0\0\0\x0c" "enUS\0\0\0\x0a\0\0\0\x1c"
+             "\4\x16\xd8\x3d\xde\0\xd8\x3d\0a"), LINEAR,
+         ZH "\xf0\x9f\x98\x80?a", "1 (linear)"},
+        {TAG("mluc\0\0\0\0\0\0\0\1\0\0\0\x0c" "enUS\xff\xff\xff\xff\0\0\0\x3e"
+             "\0a"), LINEAR, "", "1 (linear)"},
+        {TAG("mluc\0\0\0\0\0\0\0\1\0\0\0\x0c" "enUS\0\0\0\2\xff\xff\xff\xff"
+             "\0a"), LINEAR, "", "1 (linear)"},
+        {TAG("mluc\0\0\0\0\0\0\0\0\0\0\0\x0c" "enUS\0\0\0\2\0\0\0\x1c\0a"),
+         LINEAR, "", "1 (linear)"},
+    };
+    uint8_t profile[PROFILE_SIZE];
+    for (size_t n = 0; n < COUNT(tags); n++) {
+        make_profile(profile, tags[n].name, tags[n].name_len, tags[n].curve,
+                     tags[n].curve_len);
+        struct icc icc = parse_profile(profile, PROFILE_SIZE);
+        CHECK(icc.valid && icc.major == 4 && icc.minor == 3);
+        CHECK(!strcmp(icc.space, "RGB "));
+        if (!CHECK(!strcmp(icc.name, tags[n].want_name)) ||
+            !CHECK(!strcmp(icc.gamma, tags[n].want_gamma)))
+            fprintf(stderr, "tags %zu: %s, %s\n", n, icc.name, icc.gamma);
+
+        // Whatever the result is, it must not read outside of the data.
+        for (size_t len = 0; len < PROFILE_SIZE; len++) {
+            icc = parse_profile(profile, len);
+            CHECK(icc.valid == (len >= 132));
+        }
+        for (size_t i = 0; i < PROFILE_SIZE; i++) {
+            profile[i] = ~profile[i];
+            parse_profile(profile, PROFILE_SIZE);
+            profile[i] = ~profile[i];
+        }
+    }
+
+    // Tags that are partly behind the end, and a wrong number of them.
+    make_profile(profile, DESC, LINEAR);
+    static const uint32_t bad[][2] = {
+        {0xffffffff, 64}, {156, 0xffffffff}, {PROFILE_SIZE - 63, 64},
+        {PROFILE_SIZE, 12}, {156, 11},
+    };
+    for (size_t n = 0; n < COUNT(bad); n++) {
+        put32(profile + 136, bad[n][0]);
+        put32(profile + 140, bad[n][1]);
+        struct icc icc = parse_profile(profile, PROFILE_SIZE);
+        CHECK(icc.valid && !icc.name[0]);
+        CHECK(!strcmp(icc.gamma, "1 (linear)"));
+    }
+    memset(profile + 132, 0, PROFILE_SIZE - 132);
+    put32(profile + 128, 0xffffffff);
+    struct icc icc = parse_profile(profile, PROFILE_SIZE);
+    CHECK(icc.valid && !icc.name[0] && !icc.gamma[0]);
+#undef TAG
+#undef DESC
+#undef LINEAR
+}
+
+// Lines that aren't empty, and nothing but valid UTF-8 in them.
+static bool is_text(const char *str)
+{
+    const unsigned char *s = (const unsigned char *)str;
+    if (!*s)
+        return false;
+    for (; *s; s++) {
+        int more = *s >= 0xf0 ? 3 : *s >= 0xe0 ? 2 : *s >= 0xc2 ? 1 : 0;
+        if (*s < 32 && (*s != '\n' || s[1] == '\n' || !s[1]))
+            return false;
+        if (*s >= 0x7f && !more)
+            return false;
+        for (; more; more--) {
+            if (*++s >> 6 != 2)
+                return false;
+        }
+    }
+    return true;
+}
+
+static void test_damaged_info(const char *dir, const char *name)
+{
+    enum { COUNT_START = 600, COUNT_END = 30 };
+    char path[1024];
+    size_t size;
+    clock_t start = clock();
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    char *data = test_read_file(path, &size);
+    if (!CHECK(data && size))
+        goto done;
+    enum image_format format = image_format(name);
+    const char *ext = strrchr(name, '.');
+    struct system_info info = {
+        .format = !strcmp(ext, ".png") ? "PNG" :
+                  !strcmp(ext, ".jpg") ? "JPEG" : "other",
+        .icc = {.valid = true},
+    };
+
+    for (size_t len = 0; len < size; len++) {
+        if (len >= COUNT_START && len + COUNT_END < size)
+            continue;
+        printf("cut off after %zu:", len);
+        fflush(stdout);
+        describe(format, &info, data, len);
+        printf(" %zu\n", strlen(info_text));
+        CHECK(is_text(info_text));
+    }
+    for (size_t n = 0; n < size && n < COUNT_START; n++) {
+        printf("inverted byte %zu:", n);
+        fflush(stdout);
+        data[n] = ~data[n];
+        describe(format, &info, data, size);
+        data[n] = ~data[n];
+        printf(" %zu\n", strlen(info_text));
+        CHECK(is_text(info_text));
+    }
+    CHECK((clock() - start) / CLOCKS_PER_SEC < 10);
+
+done:
+    free(data);
+}
+
 static bool view_is(struct view v, double zoom, double x, double y,
                     enum fit fit)
 {
@@ -608,11 +1218,14 @@ static void test_view_pixel(void)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2 || argc > 3) {
-        fprintf(stderr, "usage: test_core SAMPLES [NAME]\n");
+    bool info = argc == 4 && !strcmp(argv[3], "info");
+    if (argc < 2 || (argc > 3 && !info)) {
+        fprintf(stderr, "usage: test_core SAMPLES [NAME [info]]\n");
         return 1;
     }
-    if (argc == 3) {
+    if (info) {
+        test_damaged_info(argv[1], argv[2]);
+    } else if (argc == 3) {
         test_damaged(argv[1], argv[2]);
     } else {
         test_format();
@@ -626,6 +1239,15 @@ int main(int argc, char **argv)
         test_largest_coordinates(argv[1], "exr_none.exr");
         test_largest_coordinates(argv[1], "exr_noalpha.exr");
         test_inverted_exist(argv[1]);
+        test_info_text();
+        test_info_buffer();
+        test_info_file();
+        test_info_hdr_size();
+        test_info_attributes(argv[1]);
+        test_info_taken();
+        test_info_system(argv[1]);
+        test_info_endless();
+        test_icc();
         test_view_fit();
         test_view_zoom();
         test_view_resize();

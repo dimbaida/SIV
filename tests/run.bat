@@ -17,7 +17,7 @@ set FLAGS=%CFLAGS% /W4 /Icore /Iwin\src /Ithird_party /Ithird_party\tinyexr\incl
 clang-cl %FLAGS% /Fe%OUT%\dump.exe ^
     tests\dump.c tests\load_win.c core\*.c win\src\image_load.c ^
     win\src\utf8.c win\src\histogram_run.c win\src\info.c ^
-    build\win\exr.lib ole32.lib windowscodecs.lib shlwapi.lib || exit /b 1
+    build\win\exr.lib ole32.lib windowscodecs.lib || exit /b 1
 clang-cl %FLAGS% /Fe%OUT%\test_core.exe ^
     tests\test_core.c tests\load_core.c core\*.c build\win\exr.lib || exit /b 1
 clang-cl %FLAGS% /Fe%OUT%\test_utf8.exe ^
@@ -55,8 +55,8 @@ rem || also catches a crash, which has a negative exit code.
     exit /b 1
 )
 
-rem The information of all samples. info.txt has the files that the app reads
-rem itself, info_wic.txt those that it gives to WIC.
+rem The information of all samples. info.txt has the files that core\ reads
+rem itself, info_wic.txt those that need WIC.
 set "INFO="
 set "INFO_WIC="
 for %%f in (tests\samples\* tests\info\*) do (
@@ -94,17 +94,28 @@ echo Testing utf8.c...
 %OUT%\test_utf8 || exit /b 1
 
 echo Testing damaged files...
-rem One process for each sample. The pipe makes this wait until all of them are
-rem done. Whether it passed is in the last line of each result. Parentheses
-rem around the loop's body would be echoed for every sample.
+set "SAMPLES=tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*"
+call :damaged damaged tests\samples "%SAMPLES%" || exit /b 1
+echo Testing the file information of damaged files...
+call :damaged info tests\samples "%SAMPLES%" info || exit /b 1
+call :damaged info tests\info "tests\info\*" info || exit /b 1
+exit /b 0
+
+rem :damaged LOG DIR "FILE..." [info]
+rem Tests damaged versions of these files in DIR, one process for each. The pipe
+rem makes this wait until all of them are done. Whether it passed is in the
+rem last line of each result. Parentheses around the loop's body would be
+rem echoed for every sample.
+:damaged
 (
-    for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do ^
-        @start /b %OUT%\test_core tests\samples %%~nxf >%OUT%\damaged_%%~nxf.txt
+    for %%f in (%~3) do ^
+        @start /b %OUT%\test_core %2 %%~nxf %4 >%OUT%\%1_%%~nxf.txt
 ) 2>&1 | more
-for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
-    findstr /x /c:"passed" %OUT%\damaged_%%~nxf.txt >nul || (
-        echo Damaged versions of %%~nxf failed, see the end of %OUT%\damaged_%%~nxf.txt.
+for %%f in (%~3) do (
+    findstr /x /c:"passed" %OUT%\%1_%%~nxf.txt >nul || (
+        echo Damaged versions of %%~nxf failed, see the end of %OUT%\%1_%%~nxf.txt.
         exit /b 1
     )
-    for /f %%n in ('find /c ":" ^<%OUT%\damaged_%%~nxf.txt') do echo %%~nxf: %%n passed
+    for /f %%n in ('find /c ":" ^<%OUT%\%1_%%~nxf.txt') do echo %%~nxf: %%n passed
 )
+exit /b 0

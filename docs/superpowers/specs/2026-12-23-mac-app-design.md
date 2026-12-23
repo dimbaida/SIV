@@ -1,7 +1,7 @@
 # SIV for Mac
 
-Status: approved on 2026-12-23. Step 1 is done. Step 2 is done except for the
-owner's trial of the app. Step 3 is not started.
+Status: approved on 2026-12-23. Steps 1 and 2 are merged. Step 3 is written, but
+the owner hasn't checked it on a Mac and a PC yet.
 
 ## Intent
 
@@ -54,9 +54,14 @@ On an M1 Max with macOS 26, 2026-12-23:
       decode.c/.h         EXR, HDR and TGA from memory
       histogram.c/.h      counting one band, merging
       view.c/.h           zoom steps, fitting, position
-      info.c/.h           file information that needs no system decoder.
-                          Needs another name: win/src/info.c exists, and no
-                          two C files may share one
+      describe.c/.h       text of the file information, EXR, HDR, TGA, PNG and
+                          JPG headers
+      chunks.c/.h         finding the chunks of a PNG and segments of a JPG
+      icc.c/.h            reading a color profile
+      panel.c/.h          text and layout of the magnifier and histogram, shape
+                          of the cursor
+      number.c/.h         numbers as text, the same on both systems
+      bytes.h             big-endian and little-endian numbers
     tests/                one C program for core/, run on both systems
     mac/
       build.sh            creates siv.app in the repository root
@@ -70,9 +75,13 @@ On an M1 Max with macOS 26, 2026-12-23:
         image_load.m      reads a file and chooses the decoder
         decode_imageio.m  PNG, JPG, TIFF, GIF, BMP
         tiff_info.c/.h    what ImageIO doesn't tell about a TIFF
+        info.m/.h         file information that ImageIO knows
+        profile.c/.h      finding the color profile in a PNG, JPG or TIFF
+        histogram_run.m   counting a histogram on all cores
+        cursor.m/.h       the mouse cursor
         loader.m          background loading of the next and previous image
         playlist.m        images of the folder, in Finder's order
-      tests/              exact pixel tests for decode_imageio.m
+      tests/              exact pixels and file information, loading, drawing
 
 ## Behavior
 
@@ -88,6 +97,9 @@ Same as Windows unless listed here.
 | Letter keys | Go by their position on the keyboard, so they also work with a Ukrainian layout |
 | 100% | One image pixel is one physical pixel of the screen, also on Retina |
 | Colors | The window is marked as sRGB, so macOS adapts it to the screen. The magnifier isn't affected |
+| Cursor | The same white cross with a black edge as on Windows, over the image while the window is active. Otherwise the arrow |
+| Magnifier | Only while the window is active, because macOS doesn't let an app in the background hide the cursor, so there would be two |
+| File information | The color space is "unknown" if the file could have a profile that SIV can't read, for example in a GIF or BMP, because ImageIO makes up profiles. Pixel formats have other names, because those of Windows don't exist on a Mac. No density if the file has none |
 
 ## Decoding
 

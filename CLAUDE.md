@@ -6,11 +6,13 @@ Small, fast, native image viewer for checking channels and exact pixel values.
 ## Current state
 
 - The Windows app (Win32, Direct3D 11, WIC) is in `win/`.
-- The Mac app (Cocoa, Metal, ImageIO) is in `mac/`. It has no magnifier,
-  histogram or file information yet, and wasn't tried on macOS 14 or 15.
-- `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting, zoom and
-  the text of the file information, which only Windows shows so far. Windows
-  with all but the file information was checked on a PC on 2026-12-23.
+- The Mac app (Cocoa, Metal, ImageIO) is in `mac/`. It has the same features,
+  and wasn't tried on macOS 14 or 15.
+- `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting, zoom, file
+  information, and the text and layout of the magnifier and histogram.
+- Windows with all but the file information was checked on a PC on 2026-12-23,
+  but not since the code of the magnifier, histogram and file information moved
+  to `core/`. GitHub tests their text and layout, but not how they look.
 - Read `docs/superpowers/specs/2026-12-23-mac-app-design.md` before Mac work or
   moving code to `core/`.
 
@@ -43,7 +45,8 @@ Update this section when any of that changes.
   permanent `win` or `mac` branches.
 - Both apps stay native: no Qt, SDL or other cross-platform UI toolkit.
 - `core/` is plain C11 without Windows or Apple headers. The apps open files and
-  manage threads, and `core/` works on the data they pass in. Its text is UTF-8.
+  manage threads, and `core/` works on the data they pass in, or reads it with
+  their function in `struct source`. Its text is UTF-8.
 - Never keep two copies of the same code. When something moves to `core/`,
   Windows switches to it in the same change.
 - Don't edit `third_party/`.

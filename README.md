@@ -51,22 +51,28 @@ white areas don't hide the rest.
 Run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
 component. It creates `SIV.exe` in the repository root.
 
-GitHub also builds every pull request and every push to `main`. To download
-`SIV.exe`, open a run on `main` and look under "Artifacts". Builds of pull
-requests can contain unreviewed code. Downloads are deleted after 90 days.
+GitHub also builds and tests every pull request and every push to `main`. To
+download `SIV.exe`, open a run on `main` and look under "Artifacts". Builds of
+pull requests can contain unreviewed code. Downloads are deleted after 90 days.
 
 Uses [stb_image](https://github.com/nothings/stb) and
 [tinyexr](https://github.com/syoyo/tinyexr), see `third_party`.
 
 ## Development
 
+- `core/`: code for both apps: pixel access, EXR/HDR/TGA decoding, histogram
+  counting and zoom.
 - `win/`: the Windows app.
 - `mac/`: the Mac app, not started yet.
-- `third_party/`: libraries by other people, used by the Windows app now and
-  by the Mac app later.
+- `tests/`: tests with sample images. The expected results are in
+  `tests/golden`.
+- `third_party/`: libraries by other people, used by `core/` and the Windows app
+  now, and by the Mac app later.
 
-Code that both apps use goes in `core/`, which is added with the first such
-code. Its rules:
+`tests/run.sh` tests `core/` on a Mac. On Windows, run `win\build.bat` and then
+`tests\run.bat`, which tests `core/` and parts of the Windows app.
+
+The rules for `core/`:
 
 - `core/` is plain C11. It has no Windows or Apple headers and never calls the
   apps; the apps call it.
@@ -74,15 +80,14 @@ code. Its rules:
 - Text in `core/` is UTF-8 `char`, not `wchar_t`, which is 2 bytes on Windows
   and 4 on a Mac. The Windows app converts at the border.
 - The apps handle threads and the number of CPU cores. For example, `core/`
-  counts one band of a histogram, and each app runs the bands on its own thread
-  pool.
+  counts one band of a histogram, and each app runs the bands on its own
+  threads. The EXR decoder starts its own, as many as the app asks for.
 - Code moves in small steps. Each step switches Windows to the shared version
   and deletes the old one, so there are never two copies.
 - Every move to `core/` comes with a test that runs on both systems and compares
   exact pixel values.
 
-Likely to move, in this order: pixel access, EXR/HDR/TGA decoding, histogram
-counting, zoom and pan, file info parsing. Window handling, rendering, text
+Likely to move next: file info parsing. Window handling, rendering, text
 drawing, file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
 
 Daily work:

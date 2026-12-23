@@ -1,6 +1,6 @@
 # SIV for Mac
 
-Status: approved on 2026-12-23. Not started yet.
+Status: approved on 2026-12-23. Step 1 is built, not yet checked on a PC.
 
 ## Intent
 

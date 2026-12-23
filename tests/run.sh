@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 . mac/tools.sh
+find_sanitizer
 # Third-party code has the address sanitizer too, to see errors on damaged
 # files.
 build_exr build/mac $EXR_SANITIZE

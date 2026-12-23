@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 . mac/tools.sh
+find_sanitizer
 build_exr build/mac $EXR_SANITIZE
 
 OUT=build/mac/app-tests

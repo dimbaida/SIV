@@ -4,22 +4,30 @@
 JOBS=$(sysctl -n hw.ncpu)
 CFLAGS="-std=c11 -O2 -g -ffp-contract=off -arch arm64 -mmacosx-version-min=14.0"
 
-# The address sanitizer of older Xcode versions hangs on newer macOS, even in an
-# empty program. Guard Malloc sees less, but works.
-SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
-EXR_SANITIZE=-fsanitize=address
+SANITIZE=
+EXR_SANITIZE=
 GUARD=
 mkdir -p build/mac
-echo "int main(void) { return 0; }" >build/mac/empty.c
-clang $EXR_SANITIZE -o build/mac/empty build/mac/empty.c
-if ! { perl -e 'alarm 5; exec @ARGV' build/mac/empty; } 2>/dev/null; then
-    echo "The address sanitizer doesn't work here."
-    [ -z "${GITHUB_ACTIONS:-}" ] || exit 1
-    echo "Using Guard Malloc instead."
-    SANITIZE="-fsanitize=undefined -fno-sanitize-recover=undefined"
-    EXR_SANITIZE=
-    GUARD="env DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib"
-fi
+
+# Only for tests. Sets SANITIZE for compiling, EXR_SANITIZE for tinyexr, and
+# GUARD, which goes before the command that is tested.
+find_sanitizer()
+{
+    SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+    EXR_SANITIZE=-fsanitize=address
+    # The address sanitizer of older Xcode versions hangs on newer macOS, even
+    # in an empty program. Guard Malloc sees less, but works.
+    echo "int main(void) { return 0; }" >build/mac/empty.c
+    clang $EXR_SANITIZE -o build/mac/empty build/mac/empty.c
+    if ! { perl -e 'alarm 5; exec @ARGV' build/mac/empty; } 2>/dev/null; then
+        echo "The address sanitizer doesn't work here."
+        [ -z "${GITHUB_ACTIONS:-}" ] || exit 1
+        echo "Using Guard Malloc instead."
+        SANITIZE="-fsanitize=undefined -fno-sanitize-recover=undefined"
+        EXR_SANITIZE=
+        GUARD="env DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib"
+    fi
+}
 
 # build_exr DIR [FLAGS]
 # Creates DIR/exr.a. Third-party code is only built once for the same flags.

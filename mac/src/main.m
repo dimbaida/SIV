@@ -321,10 +321,11 @@ static void paint(void)
         .show_image = s.shown,
         .zoom = s.pos.zoom,
         .channel = s.channel,
+        .label = format_label(),
     };
     view_origin(&s.pos, &f.x, &f.y);
     id<MTLCommandBuffer> commands = [s.queue commandBuffer];
-    [s.render draw:&f label:format_label() to:drawable.texture in:commands];
+    [s.render draw:&f to:drawable.texture in:commands];
     [commands commit];
     // Presented together with the new size of the window, so that the image
     // doesn't shake while resizing. See presentsWithTransaction.

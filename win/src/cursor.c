@@ -1,20 +1,9 @@
 #include <stdint.h>
 
 #include "cursor.h"
+#include "panel.h"
 
-void cursor_rects(int dpi, RECT rects[CURSOR_RECTS])
-{
-    int half = ((2 * dpi / 96 - 1) | 1) / 2; // the width is always odd
-    int start = 4 * dpi / 96, end = 10 * dpi / 96;
-
-    rects[0] = (RECT){-half, -half, half + 1, half + 1};
-    rects[1] = (RECT){-half, -end, half + 1, -start + 1};
-    rects[2] = (RECT){-half, start, half + 1, end + 1};
-    rects[3] = (RECT){-end, -half, -start + 1, half + 1};
-    rects[4] = (RECT){start, -half, end + 1, half + 1};
-}
-
-static void fill(uint32_t *bits, int size, RECT rc, uint32_t color)
+static void fill(uint32_t *bits, int size, struct rect rc, uint32_t color)
 {
     int center = size / 2;
     for (int y = rc.top + center; y < rc.bottom + center; y++) {
@@ -25,7 +14,7 @@ static void fill(uint32_t *bits, int size, RECT rc, uint32_t color)
 
 HCURSOR cursor_create(int dpi)
 {
-    RECT rects[CURSOR_RECTS];
+    struct rect rects[CURSOR_RECTS];
     cursor_rects(dpi, rects);
     int size = (rects[4].right + 1) * 2 + 1;
 
@@ -45,8 +34,10 @@ HCURSOR cursor_create(int dpi)
     HCURSOR cursor = NULL;
     if (color && mask) {
         for (int n = 0; n < CURSOR_RECTS; n++) {
-            RECT outline = rects[n];
-            InflateRect(&outline, 1, 1);
+            struct rect outline = {
+                rects[n].left - 1, rects[n].top - 1,
+                rects[n].right + 1, rects[n].bottom + 1,
+            };
             fill(bits, size, outline, 0xff000000);
             fill(bits, size, rects[n], 0xffffffff);
         }

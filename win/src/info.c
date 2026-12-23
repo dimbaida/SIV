@@ -34,24 +34,11 @@ static struct date modified_date(HANDLE f)
                          st.wSecond};
 }
 
-// Text that is too long is cut off after a whole character.
-static void copy_text(char *dst, size_t size, const char *src)
-{
-    size_t len = strlen(src);
-    if (len >= size) {
-        len = size - 1;
-        while (len && (src[len] & 0xc0) == 0x80)
-            len--;
-    }
-    memcpy(dst, src, len);
-    dst[len] = 0;
-}
-
 static void copy_wide(char *dst, size_t size, const wchar_t *src)
 {
     char *str = utf8_from_wide(src);
     if (str)
-        copy_text(dst, size, str);
+        describe_copy(dst, size, str);
     free(str);
 }
 
@@ -101,7 +88,7 @@ static void meta_text(IWICMetadataQueryReader *meta, const wchar_t *name,
         if (v.vt == VT_LPWSTR && v.pwszVal)
             copy_wide(dst, size, v.pwszVal);
         else if (v.vt == VT_LPSTR && v.pszVal)
-            copy_text(dst, size, v.pszVal);
+            describe_copy(dst, size, v.pszVal);
         else if (v.vt == (VT_VECTOR | VT_LPWSTR) && v.calpwstr.cElems)
             copy_wide(dst, size, v.calpwstr.pElems[0]);
     }
@@ -173,7 +160,8 @@ static void read_metadata(IWICMetadataQueryReader *meta, bool is_tiff,
 {
     if (is_tiff) {
         // The values without a tag are those of the TIFF specification.
-        info->compression = meta_int(meta, L"/ifd/{ushort=259}", 1);
+        info->compression = meta_int(meta, L"/ifd/{ushort=259}",
+                                     meta ? 1 : 0);
         info->photometric = meta_int(meta, L"/ifd/{ushort=262}", -1);
         info->predictor = meta_int(meta, L"/ifd/{ushort=317}", 1) > 1;
         info->planar = meta_int(meta, L"/ifd/{ushort=284}", 1) == 2;
@@ -260,18 +248,20 @@ out:
 void info_read(const wchar_t *path, wchar_t *buf, size_t len)
 {
     char text[3 * 4096];
+    LARGE_INTEGER size;
     HANDLE f = CreateFileW(path, GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE |
                            FILE_SHARE_DELETE,
                            NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) {
+    bool opened = f != INVALID_HANDLE_VALUE;
+    if (!opened || !GetFileSizeEx(f, &size)) {
+        if (opened)
+            CloseHandle(f);
         describe_error("can't open the file", text, sizeof(text));
         utf8_to_wide(text, buf, len);
         return;
     }
 
-    LARGE_INTEGER size = {0};
-    GetFileSizeEx(f, &size);
     struct source src = {f, size.QuadPart, read_file};
     struct date modified = modified_date(f);
     char *name = utf8_from_wide(path);

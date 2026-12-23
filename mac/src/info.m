@@ -31,19 +31,6 @@ static struct date modified_date(const struct stat *st)
                          t.tm_min, t.tm_sec};
 }
 
-// Text that is too long is cut off after a whole character.
-static void describe_copy(char *dst, size_t len, const char *src)
-{
-    size_t size = strlen(src);
-    if (size >= len) {
-        size = len - 1;
-        while (size && (src[size] & 0xc0) == 0x80)
-            size--;
-    }
-    memcpy(dst, src, size);
-    dst[size] = 0;
-}
-
 // nil if missing or not a number. Some EXIF tags contain more than one.
 static NSNumber *get_number(NSDictionary *props, CFStringRef key)
 {

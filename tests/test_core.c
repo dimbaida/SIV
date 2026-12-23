@@ -13,12 +13,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include "decode.h"
 #include "describe.h"
 #include "icc.h"
 #include "load.h"
+#include "panel.h"
 #include "view.h"
 
 #define COUNT(a) (sizeof(a) / sizeof(*(a)))
@@ -34,6 +40,27 @@ static bool check(bool ok, const char *text, int line)
         failed++;
     }
     return ok;
+}
+
+// Ends the program if it hangs. Only counts the time that this process really
+// computes, so it doesn't matter how busy the system is. Everything that this
+// is for needs a few seconds at most.
+static void limit_cpu_time(void)
+{
+    enum { SECONDS = 60 };
+#ifdef _WIN32
+    JOBOBJECT_BASIC_LIMIT_INFORMATION limit = {
+        .PerProcessUserTimeLimit.QuadPart = SECONDS * 10000000ll,
+        .LimitFlags = JOB_OBJECT_LIMIT_PROCESS_TIME,
+    };
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    CHECK(job && SetInformationJobObject(job, JobObjectBasicLimitInformation,
+                                         &limit, sizeof(limit)) &&
+          AssignProcessToJobObject(job, GetCurrentProcess()));
+#else
+    struct rlimit limit = {SECONDS, SECONDS};
+    CHECK(!setrlimit(RLIMIT_CPU, &limit));
+#endif
 }
 
 // Samples that are also tested with every byte inverted.
@@ -557,6 +584,37 @@ static void test_info_buffer(void)
     CHECK(!strcmp(info_text, "Error         can't open the file"));
 }
 
+static void test_info_copy(void)
+{
+    static const struct {
+        const char *src;
+        size_t len;
+        const char *want;
+    } copies[] = {
+        {"", 1, ""}, {"ab", 1, ""}, {"ab", 2, "a"}, {"ab", 3, "ab"},
+        {"ab", 9, "ab"}, {ZH ZH, 5, ZH ZH}, {ZH ZH, 4, ZH}, {ZH ZH, 3, ZH},
+        {ZH ZH, 2, ""}, {"a\xf0\x9f\x98\x80", 6, "a\xf0\x9f\x98\x80"},
+        {"a\xf0\x9f\x98\x80", 5, "a"}, {"a\xf0\x9f\x98\x80", 3, "a"},
+    };
+    for (size_t n = 0; n < COUNT(copies); n++) {
+        char *buf = malloc(copies[n].len);
+        if (!CHECK(buf))
+            return;
+        describe_copy(buf, copies[n].len, copies[n].src);
+        CHECK(!strcmp(buf, copies[n].want));
+        free(buf);
+    }
+    // Not valid at all. Only has to end inside of the buffer.
+    for (size_t len = 1; len < 8; len++) {
+        char *buf = malloc(len);
+        if (!CHECK(buf))
+            return;
+        describe_copy(buf, len, "\x80\x80\x80\x80\x80\x80\x80");
+        CHECK(memchr(buf, 0, len));
+        free(buf);
+    }
+}
+
 static bool read_nothing(void *user, uint64_t pos, void *dst, size_t len)
 {
     (void)user, (void)pos, (void)dst, (void)len;
@@ -703,13 +761,97 @@ static void test_info_taken(void)
     }
 }
 
+// What a decoder could make up if the file has no profile.
+static const struct icc made_up = {
+    .valid = true, .name = "made up", .gamma = "7", .space = "RGB ",
+    .major = 2,
+};
+
+// data with count times value inserted at pos, as a JPG or PNG with a made-up
+// profile.
+static void describe_filled(const char *format, const void *data, size_t size,
+                            size_t pos, int value, size_t count)
+{
+    struct system_info info = {.format = format, .icc = made_up};
+    char *copy = malloc(size + count);
+    if (!CHECK(copy))
+        return;
+    memcpy(copy, data, pos);
+    memset(copy + pos, value, count);
+    memcpy(copy + pos + count, (const char *)data + pos, size - pos);
+    describe(FORMAT_SYSTEM, &info, copy, size + count);
+    free(copy);
+}
+
+// However many bytes are between the segments of a JPG, they don't hide the
+// profile. Without reaching the pixels, nobody knows that there is none.
+static void test_info_fill(const char *dir)
+{
+    static const struct {
+        const char *name, *color;
+    } files[] = {
+        {"icc.jpg", "Color space   made up"},
+        {"plain.jpg", "Color space   not specified, shown as sRGB"},
+    };
+    static const size_t counts[] = {1, 4090, 4096, 5000, 1000000};
+    for (size_t n = 0; n < COUNT(files); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/../info/%s", dir, files[n].name);
+        char *data = test_read_file(path, &size);
+        if (!CHECK(data))
+            return;
+        for (size_t i = 0; i < 2 * COUNT(counts); i++) {
+            describe_filled("JPEG", data, size, 2, i % 2 ? 0xff : 0,
+                            counts[i / 2]);
+            check_line(files[n].color, __LINE__);
+            check_line("Compression   JPEG, baseline, chroma 4:4:4", __LINE__);
+        }
+        free(data);
+    }
+
+    // A chunk that is longer than the file, before the pixels.
+    static const char png[] = "\x89PNG\r\n\x1a\n\x7f\0\0\0tEXt\0\0\0\0IDAT";
+    describe_filled("PNG", png, sizeof(png), 0, 0, 0);
+    check_line("Color space   made up", __LINE__);
+    // The same one with a valid length.
+    static const char valid[] = "\x89PNG\r\n\x1a\n\0\0\0\0tEXt\0\0\0\0"
+                                "\0\0\0\1IDAT";
+    describe_filled("PNG", valid, sizeof(valid), 0, 0, 0);
+    check_line("Color space   not specified, shown as sRGB", __LINE__);
+}
+
+static void test_info_sof(void)
+{
+    static const struct {
+        int marker;
+        const char *line;
+    } sofs[] = {
+        {0xc0, "Compression   JPEG, baseline, gray"},
+        {0xc1, "Compression   JPEG, extended, gray"},
+        {0xc2, "Compression   JPEG, progressive, gray"},
+        {0xc3, "Compression   JPEG, lossless, gray"},
+        {0xc5, "Compression   JPEG, extended, gray"},
+        {0xc9, "Compression   JPEG, extended, arithmetic coding, gray"},
+        {0xca, "Compression   JPEG, progressive, arithmetic coding, gray"},
+        {0xcb, "Compression   JPEG, lossless, arithmetic coding, gray"},
+        {0xcf, "Compression   JPEG, lossless, arithmetic coding, gray"},
+        {0xc4, NULL}, {0xc8, NULL}, {0xcc, NULL},
+    };
+    char data[] = "\xff\xd8\xff\xc0\0\x0b\x08\0\1\0\1\1\1\x11\0\xff\xd9";
+    for (size_t n = 0; n < COUNT(sofs); n++) {
+        data[3] = (char)sofs[n].marker;
+        describe_filled("JPEG", data, sizeof(data) - 1, 0, 0, 0);
+        if (sofs[n].line)
+            check_line(sofs[n].line, __LINE__);
+        else
+            CHECK(!strstr(info_text, "Compression"));
+        check_line("Color space   not specified, shown as sRGB", __LINE__);
+    }
+}
+
 static void test_info_system(const char *dir)
 {
-    // What a decoder could make up if the file has no profile.
-    static const struct icc made_up = {
-        .valid = true, .name = "made up", .gamma = "7", .space = "RGB ",
-        .major = 2,
-    };
     static const struct {
         const char *name, *format;
         const char *lines[4];
@@ -776,8 +918,8 @@ static void test_info_system(const char *dir)
         bool has_icc;
     } segments[] = {
         {"\xff\xe2\0\x10ICC_PROFILE\0\1\1", true},
-        {"\xff\xe2\0\x10ICC_PROFILX\0\1\1", false},
-        {"\xff\xe1\0\x10ICC_PROFILE\0\1\1", false},
+        {"\xff\xe2\0\x10ICC_PROFILX\0\1\1\xff\xd9", false},
+        {"\xff\xe1\0\x10ICC_PROFILE\0\1\1\xff\xd9", false},
         {"\xff\xda\0\2\xff\xe2\0\x10ICC_PROFILE\0\1\1", false},
     };
     for (size_t n = 0; n < COUNT(segments); n++) {
@@ -821,6 +963,19 @@ static void test_info_system(const char *dir)
                   "Focal length  35 mm\n"
                   "Taken         2020-01-02 03:04:05\n"
                   "Software      c"));
+    // The limit is in characters, also for the largest ones.
+#define EMOJI "\xf0\x9f\x98\x80"
+#define EMOJI8 EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI
+#define EMOJI72 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8
+    static const struct system_info longest = {
+        .format = "other", .camera = EMOJI72, .software = EMOJI72 EMOJI,
+        .icc = {.valid = true, .name = EMOJI72},
+    };
+    describe(FORMAT_SYSTEM, &longest, "", 0);
+    check_line("Camera        " EMOJI72, __LINE__);
+    check_line("Color space   " EMOJI72, __LINE__);
+    CHECK(strstr(info_text, "Software") && strstr(info_text, EMOJI "..."));
+
     // Unknown or impossible values have no line.
     static const struct system_info none = {
         .format = "TIFF", .photometric = -1, .is_float = true, .dpi_x = NAN,
@@ -855,7 +1010,7 @@ static bool read_endless(void *user, uint64_t pos, void *dst, size_t len)
 // Not a million reads, and an end.
 static void test_info_endless(void)
 {
-#define TEXT(s) s, sizeof(s) - 1
+#define BYTES(s) s, sizeof(s) - 1
     static const struct {
         enum image_format format;
         const char *system, *start;
@@ -863,21 +1018,21 @@ static void test_info_endless(void)
         const char *pattern;
         size_t pattern_len;
     } files[] = {
-        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"),
-         TEXT("\0\0\0\0tEXt\0\0\0\0")},
-        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"), TEXT("\0")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xe1\0\2")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xd0")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\0")},
-        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a=b\n")},
-        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a")},
-        {FORMAT_TGA, NULL, TEXT(""), TEXT("TRUEVISION-XFILE.\0")},
+        {FORMAT_SYSTEM, "PNG", BYTES("\x89PNG\r\n\x1a\n"),
+         BYTES("\0\0\0\0tEXt\0\0\0\0")},
+        {FORMAT_SYSTEM, "PNG", BYTES("\x89PNG\r\n\x1a\n"), BYTES("\0")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff\xe1\0\2")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff\xd0")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\0")},
+        {FORMAT_HDR, NULL, BYTES("#?RADIANCE\n"), BYTES("a=b\n")},
+        {FORMAT_HDR, NULL, BYTES("#?RADIANCE\n"), BYTES("a")},
+        {FORMAT_TGA, NULL, BYTES(""), BYTES("TRUEVISION-XFILE.\0")},
         // Two attributes of 40 MB. tinyexr accepts headers up to 64 MB.
-        {FORMAT_EXR, NULL, TEXT("v/1\1\2\0\0\0a\0b\0\0\0\x80\2"),
-         TEXT("\0")},
+        {FORMAT_EXR, NULL, BYTES("v/1\1\2\0\0\0a\0b\0\0\0\x80\2"),
+         BYTES("\0")},
     };
-#undef TEXT
+#undef BYTES
     static const struct date unknown;
     for (size_t n = 0; n < COUNT(files); n++) {
         struct endless e = {
@@ -885,10 +1040,14 @@ static void test_info_endless(void)
             files[n].pattern_len, 0,
         };
         struct source src = {&e, 1ull << 32, read_endless};
-        struct system_info info = {.format = files[n].system};
+        struct system_info info = {
+            .format = files[n].system, .icc = made_up,
+        };
         if (files[n].format == FORMAT_SYSTEM) {
             describe_system(&info, &src, &unknown, info_text,
                             sizeof(info_text));
+            // The search was given up.
+            check_line("Color space   made up", __LINE__);
         } else {
             describe_image(files[n].format, &src, &unknown, info_text,
                            sizeof(info_text));
@@ -1054,7 +1213,6 @@ static void test_damaged_info(const char *dir, const char *name)
     enum { COUNT_START = 600, COUNT_END = 30 };
     char path[1024];
     size_t size;
-    clock_t start = clock();
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     char *data = test_read_file(path, &size);
     if (!CHECK(data && size))
@@ -1085,7 +1243,6 @@ static void test_damaged_info(const char *dir, const char *name)
         printf(" %zu\n", strlen(info_text));
         CHECK(is_text(info_text));
     }
-    CHECK((clock() - start) / CLOCKS_PER_SEC < 10);
 
 done:
     free(data);
@@ -1247,6 +1404,181 @@ static void test_view_pixel(void)
     check_view_pixel(v, 9, 19, -2, -2);
 }
 
+static bool same(struct rect r, int left, int top, int right, int bottom)
+{
+    return r.left == left && r.top == top && r.right == right &&
+           r.bottom == bottom;
+}
+
+static void test_magnifier_layout(void)
+{
+    struct magnifier m;
+    magnifier_layout(&m, 96, 1000, 800, 100, 100, 150, 80);
+    CHECK(same(m.back[0].rect, 116, 116, 268, 348));
+    CHECK(same(m.back[1].rect, 117, 117, 267, 347));
+    CHECK(same(m.pixels, 117, 117, 267, 267));
+    CHECK(same(m.text, 117, 267, 267, 347));
+    CHECK(same(m.front[0].rect, 186, 117, 187, 267));
+    CHECK(same(m.front[1].rect, 117, 186, 267, 187));
+    CHECK(same(m.front[8].rect, 99, 99, 102, 102) && !m.front[8].gray);
+    CHECK(same(m.front[9].rect, 100, 100, 101, 101) && m.front[9].gray == 1);
+
+    // No space on the right and below, and a window that is too small.
+    magnifier_layout(&m, 96, 1000, 800, 990, 790, 150, 80);
+    CHECK(m.back[0].rect.left == 822 && m.back[0].rect.top == 542);
+    magnifier_layout(&m, 96, 50, 50, 25, 25, 150, 80);
+    CHECK(m.back[0].rect.left == 0 && m.back[0].rect.top == 0);
+}
+
+// Everything at 192 DPI, where lines are 2 pixels wide.
+static void test_magnifier_layout_scaled(void)
+{
+    static const struct shape want[] = {
+        // Back.
+        {{232, 232, 536, 696}, 0.6f, 1},
+        {{234, 234, 534, 694}, 0.12f, 1},
+        // Lines.
+        {{372, 234, 374, 534}, 0, 0.7f}, {{234, 372, 534, 374}, 0, 0.7f},
+        {{394, 234, 396, 534}, 0, 0.7f}, {{234, 394, 534, 396}, 0, 0.7f},
+        {{370, 234, 372, 534}, 1, 0.25f}, {{234, 370, 534, 372}, 1, 0.25f},
+        {{396, 234, 398, 534}, 1, 0.25f}, {{234, 396, 534, 398}, 1, 0.25f},
+        // Cursor, each black edge before its white rectangle.
+        {{198, 198, 203, 203}, 0, 1}, {{199, 199, 202, 202}, 1, 1},
+        {{198, 179, 203, 194}, 0, 1}, {{199, 180, 202, 193}, 1, 1},
+        {{198, 207, 203, 222}, 0, 1}, {{199, 208, 202, 221}, 1, 1},
+        {{179, 198, 194, 203}, 0, 1}, {{180, 199, 193, 202}, 1, 1},
+        {{207, 198, 222, 203}, 0, 1}, {{208, 199, 221, 202}, 1, 1},
+    };
+    struct magnifier m;
+    magnifier_layout(&m, 192, 2000, 1600, 200, 200, 300, 160);
+    CHECK(same(m.text, 234, 534, 534, 694));
+    CHECK(same(m.pixels, 234, 234, 534, 534));
+    CHECK(COUNT(want) == COUNT(m.back) + COUNT(m.front));
+    for (size_t n = 0; n < COUNT(want); n++) {
+        struct shape s = n < 2 ? m.back[n] : m.front[n - 2];
+        struct rect r = want[n].rect;
+        if (!CHECK(same(s.rect, r.left, r.top, r.right, r.bottom) &&
+                   s.gray == want[n].gray && s.alpha == want[n].alpha))
+            fprintf(stderr, "shape %zu\n", n);
+    }
+}
+
+static void test_panel_scaling(void)
+{
+    static const struct {
+        int dpi;
+        struct rect cursor[CURSOR_RECTS];
+    } cursors[] = {
+        {144, {{-1, -1, 2, 2}, {-1, -15, 2, -5}, {-1, 6, 2, 16},
+               {-15, -1, -5, 2}, {6, -1, 16, 2}}},
+        {192, {{-1, -1, 2, 2}, {-1, -20, 2, -7}, {-1, 8, 2, 21},
+               {-20, -1, -7, 2}, {8, -1, 21, 2}}},
+    };
+    for (size_t n = 0; n < COUNT(cursors); n++) {
+        struct rect got[CURSOR_RECTS];
+        cursor_rects(cursors[n].dpi, got);
+        for (int i = 0; i < CURSOR_RECTS; i++) {
+            struct rect r = cursors[n].cursor[i];
+            CHECK(same(got[i], r.left, r.top, r.right, r.bottom));
+        }
+    }
+
+    // DPI, then top and right in a window that is 1000 pixels high.
+    static const int bars[][3] = {
+        {96, 872, 256}, {144, 808, 512}, {192, 744, 512},
+    };
+    for (size_t n = 0; n < COUNT(bars); n++) {
+        CHECK(same(histogram_rect(bars[n][0], 1000), 0, bars[n][1],
+                   bars[n][2], 1000));
+    }
+}
+
+static void test_magnifier_text(void)
+{
+    char buf[256];
+    struct image *img = image_alloc(4, 5, DEPTH_U8);
+    if (!CHECK(img))
+        return;
+    memset(img->pixels, 0, image_pixel_size(img) * 4 * 5);
+    memcpy((uint8_t *)img->pixels + (4 * 4 + 3) * 4,
+           (uint8_t[]){255, 128, 0, 51}, 4);
+    magnifier_text(buf, sizeof(buf), img, 3, 4);
+    CHECK(!strcmp(buf, "X 3  Y 4             \n"
+                       "R   255  1           \n"
+                       "G   128  0.501961    \n"
+                       "B     0  0           \n"
+                       "A    51  0.2         "));
+    magnifier_text(buf, sizeof(buf), img, -1, 0);
+    CHECK(!strcmp(buf, "X -1  Y 0            \nR\nG\nB\nA"));
+    image_free(img);
+
+    img = image_alloc(1, 1, DEPTH_F32);
+    if (!CHECK(img))
+        return;
+    // NaN with the sign bit, which printf() may show.
+    memcpy(img->pixels,
+           (uint32_t[]){0xffc00000, 0x7f800000, 0xff800000, 0x3f800000}, 16);
+    magnifier_text(buf, sizeof(buf), img, 0, 0);
+    CHECK(!strcmp(buf, "X 0  Y 0             \n"
+                       "R     0  nan         \n"
+                       "G   255  inf         \n"
+                       "B     0  -inf        \n"
+                       "A   255  1           "));
+    image_free(img);
+}
+
+static void test_histogram_text(void)
+{
+    static struct histogram h;
+    char buf[512];
+    for (int c = 0; c < 4; c++) {
+        h.min[c] = 0;
+        h.max[c] = 1;
+    }
+    h.min[0] = INFINITY; // nothing but NaN
+    h.max[0] = -INFINITY;
+    h.min[1] = -INFINITY;
+    h.max[1] = INFINITY;
+    h.min[2] = -0.25f;
+    h.max[2] = 1234.5678f;
+    h.below[2] = 1;
+    h.above[2] = 3;
+
+    struct image *img = image_alloc(2, 2, DEPTH_F16);
+    if (!CHECK(img))
+        return;
+    histogram_text(buf, sizeof(buf), img, &h);
+    CHECK(!strcmp(buf, "        min       max      <0      >1\n"
+                       "R       nan       nan   0.00%   0.00%\n"
+                       "G      -inf       inf   0.00%   0.00%\n"
+                       "B     -0.25      1235  25.00%  75.00%\n"
+                       "A         0         1   0.00%   0.00%"));
+    // Cut off, but still a string.
+    histogram_text(buf, 40, img, &h);
+    CHECK(strlen(buf) == 39);
+    img->depth = DEPTH_U8;
+    histogram_text(buf, sizeof(buf), img, &h);
+    CHECK(!strncmp(buf, "        min       max\nR       nan       nan\n",
+                   44));
+    image_free(img);
+}
+
+static void test_histogram_heights(void)
+{
+    static struct histogram h;
+    static float v[HIST_BINS][4];
+    h.bins[0][0] = 1000; // the ends don't count for the height
+    h.bins[0][5] = 10;
+    h.bins[0][6] = 5;
+    h.bins[1][7] = 1;    // red, green and blue have the same scale
+    h.bins[3][8] = 1000; // alpha has its own
+    h.bins[3][9] = 1;    // never invisible
+    histogram_heights(&h, v);
+    CHECK(v[0][0] == 1 && v[5][0] == 1 && v[6][0] == 0.5f);
+    CHECK(v[7][1] == 0.1f && v[8][3] == 1 && v[9][3] == 0.01f);
+    CHECK(v[10][0] == 0);
+}
+
 int main(int argc, char **argv)
 {
     bool info = argc == 4 && !strcmp(argv[3], "info");
@@ -1255,10 +1587,12 @@ int main(int argc, char **argv)
         return 1;
     }
     if (info) {
+        limit_cpu_time();
         test_damaged_info(argv[1], argv[2]);
     } else if (argc == 3) {
         test_damaged(argv[1], argv[2]);
     } else {
+        limit_cpu_time();
         test_format();
         test_pixels();
         test_orient();
@@ -1272,10 +1606,13 @@ int main(int argc, char **argv)
         test_inverted_exist(argv[1]);
         test_info_text();
         test_info_buffer();
+        test_info_copy();
         test_info_file();
         test_info_hdr_size();
         test_info_attributes(argv[1]);
         test_info_taken();
+        test_info_fill(argv[1]);
+        test_info_sof();
         test_info_system(argv[1]);
         test_info_endless();
         test_icc();
@@ -1284,6 +1621,12 @@ int main(int argc, char **argv)
         test_view_resize();
         test_view_origin();
         test_view_pixel();
+        test_magnifier_layout();
+        test_magnifier_layout_scaled();
+        test_panel_scaling();
+        test_magnifier_text();
+        test_histogram_text();
+        test_histogram_heights();
     }
     if (failed) {
         fprintf(stderr, "%d checks failed\n", failed);

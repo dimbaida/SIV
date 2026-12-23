@@ -32,7 +32,8 @@ struct system_info {
     struct icc icc;
     int compression, photometric; // TIFF tags, photometric -1 if unknown
     bool predictor, planar, tiled;
-    char camera[128], software[128];
+    // More than the 72 characters that are shown.
+    char camera[320], software[320];
     double exposure, aperture, iso, focal;
     char taken[32];     // EXIF tag 36867, "2020:01:02 03:04:05"
 };
@@ -47,3 +48,7 @@ void describe_image(enum image_format format, const struct source *src,
 void describe_system(const struct system_info *info, const struct source *src,
                      const struct date *modified, char *buf, size_t len);
 void describe_error(const char *err, char *buf, size_t len);
+
+// Copies UTF-8 text, for struct system_info. If it is too long, it is cut off
+// after a whole character. len is at least 1, and dst always ends in 0.
+void describe_copy(char *dst, size_t len, const char *src);

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks the Mac app without a window: that the values of images are those in
-# tests/golden and expected.txt, and the tests in test_load.m and test_render.m.
+# tests/golden and expected.txt, and the tests in the .m files here.
 # The results are in build/mac/app-tests.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,6 +12,42 @@ build_exr build/mac $EXR_SANITIZE
 OUT=build/mac/app-tests
 rm -rf $OUT
 mkdir -p $OUT/files
+
+# Outside of build/, because the folders have names and permissions that other
+# tools can stumble over.
+TEMP=$(mktemp -d)
+# The tests can still be running if something else failed.
+trap 'wait; chmod -R u+rwx "$TEMP"; rm -rf "$TEMP"' EXIT
+mkdir "$TEMP/loader" "$TEMP/thread"
+
+# Runs test_loader with the thread sanitizer, which needs a build of its own.
+test_threads()
+{
+    local dir=build/mac/thread flags=-fsanitize=thread
+    local try="clang $flags -o $dir/empty build/mac/empty.c &&
+        perl -e 'alarm 5; exec @ARGV' $dir/empty"
+    mkdir -p $dir
+    # It also crashes with older Xcode versions on newer macOS. The command
+    # line tools can be newer than Xcode.
+    if ! sh -c "$try" 2>/dev/null; then
+        export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+        if ! sh -c "$try" 2>/dev/null; then
+            echo "The thread sanitizer doesn't work here."
+            [ -z "${GITHUB_ACTIONS:-}" ]
+            return
+        fi
+    fi
+    build_exr $dir $flags
+    clang -fobjc-arc $CFLAGS $flags -Icore -Imac/src -Ithird_party \
+        -Ithird_party/tinyexr/include -o $dir/test_loader core/*.c \
+        mac/src/{playlist,loader,image_load,decode_imageio}.m \
+        mac/tests/test_loader.m $dir/exr.a -framework Foundation \
+        -framework CoreGraphics -framework ImageIO
+    $dir/test_loader mac/tests/samples "$TEMP/thread"
+}
+test_threads >$OUT/thread.txt 2>&1 &
+THREAD=$!
+
 cd $OUT
 # The compilers run in the folder for their .o files.
 ROOT=../../..
@@ -30,7 +66,7 @@ for source in $ROOT/core/*.c $ROOT/mac/src/*.m; do
     name=${source##*/}
     SHARED="$SHARED ${name%.*}.o"
 done
-for name in dump test_load test_render; do
+for name in dump test_load test_loader test_render; do
     clang $CFLAGS $SANITIZE -o $name $name.o $SHARED ../exr.a \
         -framework Foundation -framework CoreGraphics -framework ImageIO \
         -framework Metal -framework CoreText
@@ -41,6 +77,10 @@ cd $ROOT
 MTL_DEBUG_LAYER=1 $GUARD $OUT/test_render mac/src/shader.metal \
     >$OUT/render.txt 2>&1 &
 RENDER=$!
+
+$GUARD $OUT/test_loader mac/tests/samples "$TEMP/loader" \
+    >$OUT/loader.txt 2>&1 &
+LOADER=$!
 
 # compare NAME EXPECTED images|histogram FILE...
 compare()
@@ -84,6 +124,18 @@ for name in $NAMES; do
     fi
     echo "$name: $(grep -c : "$log") passed"
 done
+
+echo "Testing the list and the loader..."
+wait $LOADER || {
+    cat $OUT/loader.txt
+    exit 1
+}
+tail -n 1 $OUT/loader.txt
+wait $THREAD || {
+    cat $OUT/thread.txt
+    exit 1
+}
+echo "With the thread sanitizer: $(tail -n 1 $OUT/thread.txt)"
 
 echo "Testing drawing..."
 wait $RENDER || {

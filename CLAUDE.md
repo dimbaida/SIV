@@ -8,7 +8,7 @@ Small, fast, native image viewer for checking channels and exact pixel values.
 - Only the Windows app exists (Win32, Direct3D 11, WIC), in `win/`. `mac/` has
   only a README.
 - `core/` has pixel access, EXR/HDR/TGA decoding, histogram counting and zoom.
-  The Windows app with it has not been checked on a PC yet.
+  The Windows app uses it, checked on a PC on 2026-12-23.
 - Read `docs/superpowers/specs/2026-12-23-mac-app-design.md` before Mac work or
   moving code to `core/`.
 

@@ -20,9 +20,11 @@
 #define MAX_VALUE 72
 // Enough bytes of a text from a file to know that it is longer than MAX_VALUE.
 #define MAX_TEXT 400
-// Chunks of a PNG or segments of a JPG before the pixels. Real files have a
-// few hundred at most, damaged ones could have millions.
-#define MAX_CHUNKS 4096
+// The search in a PNG or JPG reads at most this many blocks. Real files have a
+// few hundred chunks or segments before the pixels at most, and need up to two
+// blocks for each. Damaged ones could have millions, or gigabytes of nothing.
+#define MAX_BLOCKS 4096
+#define BLOCK_SIZE 4096
 
 // --- Text
 
@@ -99,17 +101,13 @@ static void add(struct info *s, const char *name, const char *fmt, ...)
     snprintf(line, sizeof(line), "%s%s%*s %s", s->pos ? "\n" : "", label, pad,
              "", val);
 
-    size_t size = strlen(line), room = s->len - s->pos - 1;
-    if (size > room) {
-        size = room;
-        while (size && (line[size] & 0xc0) == 0x80)
-            size--;
-        // Nothing may follow, even if it is short enough.
-        s->len = s->pos + size + 1;
-    }
-    memcpy(s->buf + s->pos, line, size);
+    char *dst = s->buf + s->pos;
+    describe_copy(dst, s->len - s->pos, line);
+    size_t size = strlen(dst);
     s->pos += size;
-    s->buf[s->pos] = 0;
+    // Nothing may follow, even if it is short enough.
+    if (line[size])
+        s->len = s->pos + 1;
 }
 
 // For numbers that a file can set to anything: printf() writes NaN and
@@ -192,9 +190,39 @@ static void add_size(struct info *s, int64_t w, int64_t h)
         (long long)h, mp, ratio, (double)w / h);
 }
 
+// Reads small pieces one after the other, without a call to the app for each.
+struct blocks {
+    const struct source *src;
+    uint64_t pos;
+    size_t len;
+    int count;
+    uint8_t data[BLOCK_SIZE];
+};
+
+// len bytes at pos, valid until the next call. NULL if they are behind the end
+// of the file or can't be read, or if there were too many blocks.
+static const uint8_t *peek(struct blocks *b, uint64_t pos, size_t len)
+{
+    if (pos >= b->pos && pos - b->pos <= b->len &&
+        len <= b->len - (size_t)(pos - b->pos))
+        return b->data + (pos - b->pos);
+    uint64_t size = b->src->size;
+    if (pos > size || len > size - pos || b->count == MAX_BLOCKS)
+        return NULL;
+    b->count++;
+    b->pos = pos;
+    b->len = (size_t)MIN(size - pos, BLOCK_SIZE);
+    if (!read_at(b->src, pos, b->data, b->len)) {
+        b->len = 0;
+        return NULL;
+    }
+    return b->data;
+}
+
 // --- PNG
 
 struct png {
+    bool complete; // everything before the pixels was read
     bool valid, has_icc;
     uint8_t ihdr[13];
     uint32_t gamma;   // times 100000, 0 if missing
@@ -204,27 +232,31 @@ struct png {
 
 static void read_png(struct png *png, const struct source *src)
 {
-    uint8_t head[8];
+    struct blocks b = {.src = src};
     uint64_t pos = 8;
-    if (!read_at(src, 0, head, 8) || memcmp(head, "\x89PNG\r\n\x1a\n", 8))
+    const uint8_t *p = peek(&b, 0, 8);
+    if (!p || memcmp(p, "\x89PNG\r\n\x1a\n", 8))
         return;
-    for (int n = 0; n < MAX_CHUNKS; n++) {
-        uint8_t d[13];
-        if (!read_at(src, pos, head, 8) || !memcmp(head + 4, "IDAT", 4))
+    while ((p = peek(&b, pos, 8))) {
+        if (!memcmp(p + 4, "IDAT", 4) || !memcmp(p + 4, "IEND", 4)) {
+            png->complete = true;
             return;
-        uint32_t len = be32(head);
-        if (!read_at(src, pos + 8, d, MIN(len, sizeof(d))))
+        }
+        uint32_t len = be32(p);
+        p = peek(&b, pos, 8 + MIN(len, sizeof(png->ihdr)));
+        if (!p)
             return;
-        if (!memcmp(head + 4, "IHDR", 4) && len == 13) {
-            memcpy(png->ihdr, d, 13);
+        const uint8_t *d = p + 8;
+        if (!memcmp(p + 4, "IHDR", 4) && len == sizeof(png->ihdr)) {
+            memcpy(png->ihdr, d, sizeof(png->ihdr));
             png->valid = true;
-        } else if (!memcmp(head + 4, "gAMA", 4) && len == 4) {
+        } else if (!memcmp(p + 4, "gAMA", 4) && len == 4) {
             png->gamma = be32(d);
-        } else if (!memcmp(head + 4, "sRGB", 4) && len == 1) {
+        } else if (!memcmp(p + 4, "sRGB", 4) && len == 1) {
             png->intent = d[0];
-        } else if (!memcmp(head + 4, "iCCP", 4)) {
+        } else if (!memcmp(p + 4, "iCCP", 4)) {
             png->has_icc = true;
-        } else if (!memcmp(head + 4, "cICP", 4) && len == 4) {
+        } else if (!memcmp(p + 4, "cICP", 4) && len == 4) {
             memcpy(png->cicp, d, 4);
         }
         pos += 12ull + len;
@@ -271,39 +303,43 @@ static const char *cicp_transfer(int n)
 // --- JPG
 
 struct jpeg {
-    int components; // 0 if there is no valid header
+    bool complete;  // everything before the pixels was read
+    bool has_icc;
+    int marker;     // start of frame, 0 if there is no valid one
+    int components;
     int hor, ver;   // sampling factors of the first component
     int chroma_hor, chroma_ver; // and of the second one
-    bool progressive;
-    bool has_icc;
 };
 
-static void read_sof(struct jpeg *jpeg, const struct source *src, uint64_t pos,
-                     uint32_t len, int marker)
+// data is what follows the length of the segment.
+static void read_sof(struct jpeg *jpeg, int marker, const uint8_t *data,
+                     size_t len)
 {
     // Depth, height, width, number of components, and 3 bytes for each.
     uint8_t d[12] = {0};
-    if (len < 6 || !read_at(src, pos, d, MIN(len, sizeof(d))) ||
-        len < 6 + 3u * d[5])
+    memcpy(d, data, MIN(len, sizeof(d)));
+    if (!d[5] || len < 6 + 3u * d[5])
         return;
+    jpeg->marker = marker;
     jpeg->components = d[5];
     jpeg->hor = d[7] >> 4;
     jpeg->ver = d[7] & 15;
     jpeg->chroma_hor = d[10] >> 4;
     jpeg->chroma_ver = d[10] & 15;
-    jpeg->progressive = (marker & 3) == 2;
 }
 
 static void read_jpeg(struct jpeg *jpeg, const struct source *src)
 {
-    uint8_t head[4], name[12];
+    static const char icc[] = "ICC_PROFILE"; // the 0 is a part of it
+    struct blocks b = {.src = src};
     uint64_t pos = 2;
-    if (!read_at(src, 0, head, 2) || memcmp(head, "\xff\xd8", 2))
+    const uint8_t *p = peek(&b, 0, 2);
+    if (!p || memcmp(p, "\xff\xd8", 2))
         return;
-    for (int n = 0; n < MAX_CHUNKS && read_at(src, pos, head, 4); n++) {
-        int marker = head[1];
+    while ((p = peek(&b, pos, 2))) {
+        int marker = p[1];
         // Decoders skip fill bytes, and anything else between segments.
-        if (head[0] != 0xff || marker == 0xff || marker == 0) {
+        if (p[0] != 0xff || marker == 0xff || marker == 0) {
             pos++;
             continue;
         }
@@ -312,25 +348,37 @@ static void read_jpeg(struct jpeg *jpeg, const struct source *src)
             pos += 2;
             continue;
         }
-        uint32_t len = be16(head + 2);
         // The pixels or the end of the image.
-        if (marker == 0xda || marker == 0xd9 || len < 2)
+        if (marker == 0xda || marker == 0xd9) {
+            jpeg->complete = true;
+            return;
+        }
+        p = peek(&b, pos, 4);
+        uint32_t len = p ? be16(p + 2) : 0;
+        if (len < 2)
+            return;
+        pos += 4;
+        len -= 2;
+        p = peek(&b, pos, MIN(len, 12));
+        if (!p)
             return;
         // 0xc4, 0xc8 and 0xcc are something else.
         if (marker == 0xc0 || (marker > 0xc0 && marker < 0xd0 && marker % 4)) {
-            if (!jpeg->components)
-                read_sof(jpeg, src, pos + 4, len - 2, marker);
-        } else if (marker == 0xe2 && len >= 2 + sizeof(name)) {
-            jpeg->has_icc |= read_at(src, pos + 4, name, sizeof(name)) &&
-                             !memcmp(name, "ICC_PROFILE", sizeof(name));
+            if (!jpeg->marker)
+                read_sof(jpeg, marker, p, len);
+        } else if (marker == 0xe2 && len >= sizeof(icc)) {
+            jpeg->has_icc |= !memcmp(p, icc, sizeof(icc));
         }
-        pos += 2 + len;
+        pos += len;
     }
 }
 
 static void add_jpeg(struct info *s, const struct jpeg *jpeg)
 {
-    if (!jpeg->components)
+    static const char *const kinds[4] = {
+        "baseline", "extended", "progressive", "lossless",
+    };
+    if (!jpeg->marker)
         return;
     // How many pixels share one chroma value, 0 if not a whole number.
     int hor = jpeg->chroma_hor, ver = jpeg->chroma_ver;
@@ -343,8 +391,8 @@ static void add_jpeg(struct info *s, const struct jpeg *jpeg)
                       x == 2 && y == 2 ? "chroma 4:2:0" :
                       x == 1 && y == 2 ? "chroma 4:4:0" :
                       x == 4 && y == 1 ? "chroma 4:1:1" : "subsampled chroma";
-    add(s, "Compression", "JPEG, %s, %s",
-        jpeg->progressive ? "progressive" : "baseline", sub);
+    add(s, "Compression", "JPEG, %s%s, %s", kinds[jpeg->marker & 3],
+        jpeg->marker > 0xc8 ? ", arithmetic coding" : "", sub);
 }
 
 // --- Formats decoded by the system
@@ -376,17 +424,17 @@ static void add_tiff(struct info *s, const struct system_info *info)
     }
 }
 
-// has_icc is whether the file really has a profile, as far as that is known.
-// Decoders make one up from other values, for example from EXIF or gAMA.
+// may_have_icc is false if the file certainly has no profile. Decoders make one
+// up from other values, for example from EXIF or gAMA.
 static void add_color(struct info *s, const struct system_info *info,
-                      const struct png *png, bool has_icc)
+                      const struct png *png, bool may_have_icc)
 {
     const struct icc *icc = &info->icc;
     // The PNG chunks are in order of precedence.
     if (png->cicp[0]) {
         add(s, "Color space", "%s (cICP)", cicp_primaries(png->cicp[0]));
         add(s, "Gamma", "%s", cicp_transfer(png->cicp[1]));
-    } else if (icc->valid && has_icc) {
+    } else if (icc->valid && may_have_icc) {
         add(s, "Color space", "%s", icc->name[0] ? icc->name :
                                                    "unnamed profile");
         add(s, "Gamma", "%s", icc->gamma[0] ? icc->gamma :
@@ -481,8 +529,9 @@ static void add_system(struct info *s, const struct system_info *info,
         add_jpeg(s, &jpeg);
     if (!strcmp(info->format, "TIFF"))
         add_tiff(s, info);
-    add_color(s, info, &png, is_png ? png.has_icc :
-                             is_jpeg ? jpeg.has_icc : true);
+    bool no_icc = (is_png && png.complete && !png.has_icc) ||
+                  (is_jpeg && jpeg.complete && !jpeg.has_icc);
+    add_color(s, info, &png, !no_icc);
 
     if (is_known(info->dpi_x) && is_known(info->dpi_y)) {
         add(s, "Density", "%.4gx%.4g DPI%s", info->dpi_x, info->dpi_y,
@@ -814,4 +863,16 @@ void describe_error(const char *err, char *buf, size_t len)
     struct info s;
     if (start(&s, buf, len))
         add(&s, "Error", "%s", err);
+}
+
+void describe_copy(char *dst, size_t len, const char *src)
+{
+    size_t size = strlen(src);
+    if (size >= len) {
+        size = len - 1;
+        while (size && (src[size] & 0xc0) == 0x80)
+            size--;
+    }
+    memcpy(dst, src, size);
+    dst[size] = 0;
 }

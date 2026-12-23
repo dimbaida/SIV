@@ -13,7 +13,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include "decode.h"
 #include "describe.h"
@@ -34,6 +39,27 @@ static bool check(bool ok, const char *text, int line)
         failed++;
     }
     return ok;
+}
+
+// Ends the program if it hangs. Only counts the time that this process really
+// computes, so it doesn't matter how busy the system is. Everything that this
+// is for needs a few seconds at most.
+static void limit_cpu_time(void)
+{
+    enum { SECONDS = 60 };
+#ifdef _WIN32
+    JOBOBJECT_BASIC_LIMIT_INFORMATION limit = {
+        .PerProcessUserTimeLimit.QuadPart = SECONDS * 10000000ll,
+        .LimitFlags = JOB_OBJECT_LIMIT_PROCESS_TIME,
+    };
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    CHECK(job && SetInformationJobObject(job, JobObjectBasicLimitInformation,
+                                         &limit, sizeof(limit)) &&
+          AssignProcessToJobObject(job, GetCurrentProcess()));
+#else
+    struct rlimit limit = {SECONDS, SECONDS};
+    CHECK(!setrlimit(RLIMIT_CPU, &limit));
+#endif
 }
 
 // Samples that are also tested with every byte inverted.
@@ -557,6 +583,37 @@ static void test_info_buffer(void)
     CHECK(!strcmp(info_text, "Error         can't open the file"));
 }
 
+static void test_info_copy(void)
+{
+    static const struct {
+        const char *src;
+        size_t len;
+        const char *want;
+    } copies[] = {
+        {"", 1, ""}, {"ab", 1, ""}, {"ab", 2, "a"}, {"ab", 3, "ab"},
+        {"ab", 9, "ab"}, {ZH ZH, 5, ZH ZH}, {ZH ZH, 4, ZH}, {ZH ZH, 3, ZH},
+        {ZH ZH, 2, ""}, {"a\xf0\x9f\x98\x80", 6, "a\xf0\x9f\x98\x80"},
+        {"a\xf0\x9f\x98\x80", 5, "a"}, {"a\xf0\x9f\x98\x80", 3, "a"},
+    };
+    for (size_t n = 0; n < COUNT(copies); n++) {
+        char *buf = malloc(copies[n].len);
+        if (!CHECK(buf))
+            return;
+        describe_copy(buf, copies[n].len, copies[n].src);
+        CHECK(!strcmp(buf, copies[n].want));
+        free(buf);
+    }
+    // Not valid at all. Only has to end inside of the buffer.
+    for (size_t len = 1; len < 8; len++) {
+        char *buf = malloc(len);
+        if (!CHECK(buf))
+            return;
+        describe_copy(buf, len, "\x80\x80\x80\x80\x80\x80\x80");
+        CHECK(memchr(buf, 0, len));
+        free(buf);
+    }
+}
+
 static bool read_nothing(void *user, uint64_t pos, void *dst, size_t len)
 {
     (void)user, (void)pos, (void)dst, (void)len;
@@ -703,13 +760,97 @@ static void test_info_taken(void)
     }
 }
 
+// What a decoder could make up if the file has no profile.
+static const struct icc made_up = {
+    .valid = true, .name = "made up", .gamma = "7", .space = "RGB ",
+    .major = 2,
+};
+
+// data with count times value inserted at pos, as a JPG or PNG with a made-up
+// profile.
+static void describe_filled(const char *format, const void *data, size_t size,
+                            size_t pos, int value, size_t count)
+{
+    struct system_info info = {.format = format, .icc = made_up};
+    char *copy = malloc(size + count);
+    if (!CHECK(copy))
+        return;
+    memcpy(copy, data, pos);
+    memset(copy + pos, value, count);
+    memcpy(copy + pos + count, (const char *)data + pos, size - pos);
+    describe(FORMAT_SYSTEM, &info, copy, size + count);
+    free(copy);
+}
+
+// However many bytes are between the segments of a JPG, they don't hide the
+// profile. Without reaching the pixels, nobody knows that there is none.
+static void test_info_fill(const char *dir)
+{
+    static const struct {
+        const char *name, *color;
+    } files[] = {
+        {"icc.jpg", "Color space   made up"},
+        {"plain.jpg", "Color space   not specified, shown as sRGB"},
+    };
+    static const size_t counts[] = {1, 4090, 4096, 5000, 1000000};
+    for (size_t n = 0; n < COUNT(files); n++) {
+        char path[1024];
+        size_t size;
+        snprintf(path, sizeof(path), "%s/../info/%s", dir, files[n].name);
+        char *data = test_read_file(path, &size);
+        if (!CHECK(data))
+            return;
+        for (size_t i = 0; i < 2 * COUNT(counts); i++) {
+            describe_filled("JPEG", data, size, 2, i % 2 ? 0xff : 0,
+                            counts[i / 2]);
+            check_line(files[n].color, __LINE__);
+            check_line("Compression   JPEG, baseline, chroma 4:4:4", __LINE__);
+        }
+        free(data);
+    }
+
+    // A chunk that is longer than the file, before the pixels.
+    static const char png[] = "\x89PNG\r\n\x1a\n\x7f\0\0\0tEXt\0\0\0\0IDAT";
+    describe_filled("PNG", png, sizeof(png), 0, 0, 0);
+    check_line("Color space   made up", __LINE__);
+    // The same one with a valid length.
+    static const char valid[] = "\x89PNG\r\n\x1a\n\0\0\0\0tEXt\0\0\0\0"
+                                "\0\0\0\1IDAT";
+    describe_filled("PNG", valid, sizeof(valid), 0, 0, 0);
+    check_line("Color space   not specified, shown as sRGB", __LINE__);
+}
+
+static void test_info_sof(void)
+{
+    static const struct {
+        int marker;
+        const char *line;
+    } sofs[] = {
+        {0xc0, "Compression   JPEG, baseline, gray"},
+        {0xc1, "Compression   JPEG, extended, gray"},
+        {0xc2, "Compression   JPEG, progressive, gray"},
+        {0xc3, "Compression   JPEG, lossless, gray"},
+        {0xc5, "Compression   JPEG, extended, gray"},
+        {0xc9, "Compression   JPEG, extended, arithmetic coding, gray"},
+        {0xca, "Compression   JPEG, progressive, arithmetic coding, gray"},
+        {0xcb, "Compression   JPEG, lossless, arithmetic coding, gray"},
+        {0xcf, "Compression   JPEG, lossless, arithmetic coding, gray"},
+        {0xc4, NULL}, {0xc8, NULL}, {0xcc, NULL},
+    };
+    char data[] = "\xff\xd8\xff\xc0\0\x0b\x08\0\1\0\1\1\1\x11\0\xff\xd9";
+    for (size_t n = 0; n < COUNT(sofs); n++) {
+        data[3] = (char)sofs[n].marker;
+        describe_filled("JPEG", data, sizeof(data) - 1, 0, 0, 0);
+        if (sofs[n].line)
+            check_line(sofs[n].line, __LINE__);
+        else
+            CHECK(!strstr(info_text, "Compression"));
+        check_line("Color space   not specified, shown as sRGB", __LINE__);
+    }
+}
+
 static void test_info_system(const char *dir)
 {
-    // What a decoder could make up if the file has no profile.
-    static const struct icc made_up = {
-        .valid = true, .name = "made up", .gamma = "7", .space = "RGB ",
-        .major = 2,
-    };
     static const struct {
         const char *name, *format;
         const char *lines[4];
@@ -776,8 +917,8 @@ static void test_info_system(const char *dir)
         bool has_icc;
     } segments[] = {
         {"\xff\xe2\0\x10ICC_PROFILE\0\1\1", true},
-        {"\xff\xe2\0\x10ICC_PROFILX\0\1\1", false},
-        {"\xff\xe1\0\x10ICC_PROFILE\0\1\1", false},
+        {"\xff\xe2\0\x10ICC_PROFILX\0\1\1\xff\xd9", false},
+        {"\xff\xe1\0\x10ICC_PROFILE\0\1\1\xff\xd9", false},
         {"\xff\xda\0\2\xff\xe2\0\x10ICC_PROFILE\0\1\1", false},
     };
     for (size_t n = 0; n < COUNT(segments); n++) {
@@ -821,6 +962,19 @@ static void test_info_system(const char *dir)
                   "Focal length  35 mm\n"
                   "Taken         2020-01-02 03:04:05\n"
                   "Software      c"));
+    // The limit is in characters, also for the largest ones.
+#define EMOJI "\xf0\x9f\x98\x80"
+#define EMOJI8 EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI EMOJI
+#define EMOJI72 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8 EMOJI8
+    static const struct system_info longest = {
+        .format = "other", .camera = EMOJI72, .software = EMOJI72 EMOJI,
+        .icc = {.valid = true, .name = EMOJI72},
+    };
+    describe(FORMAT_SYSTEM, &longest, "", 0);
+    check_line("Camera        " EMOJI72, __LINE__);
+    check_line("Color space   " EMOJI72, __LINE__);
+    CHECK(strstr(info_text, "Software") && strstr(info_text, EMOJI "..."));
+
     // Unknown or impossible values have no line.
     static const struct system_info none = {
         .format = "TIFF", .photometric = -1, .is_float = true, .dpi_x = NAN,
@@ -855,7 +1009,7 @@ static bool read_endless(void *user, uint64_t pos, void *dst, size_t len)
 // Not a million reads, and an end.
 static void test_info_endless(void)
 {
-#define TEXT(s) s, sizeof(s) - 1
+#define BYTES(s) s, sizeof(s) - 1
     static const struct {
         enum image_format format;
         const char *system, *start;
@@ -863,21 +1017,21 @@ static void test_info_endless(void)
         const char *pattern;
         size_t pattern_len;
     } files[] = {
-        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"),
-         TEXT("\0\0\0\0tEXt\0\0\0\0")},
-        {FORMAT_SYSTEM, "PNG", TEXT("\x89PNG\r\n\x1a\n"), TEXT("\0")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xe1\0\2")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff\xd0")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\xff")},
-        {FORMAT_SYSTEM, "JPEG", TEXT("\xff\xd8"), TEXT("\0")},
-        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a=b\n")},
-        {FORMAT_HDR, NULL, TEXT("#?RADIANCE\n"), TEXT("a")},
-        {FORMAT_TGA, NULL, TEXT(""), TEXT("TRUEVISION-XFILE.\0")},
+        {FORMAT_SYSTEM, "PNG", BYTES("\x89PNG\r\n\x1a\n"),
+         BYTES("\0\0\0\0tEXt\0\0\0\0")},
+        {FORMAT_SYSTEM, "PNG", BYTES("\x89PNG\r\n\x1a\n"), BYTES("\0")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff\xe1\0\2")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff\xd0")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\xff")},
+        {FORMAT_SYSTEM, "JPEG", BYTES("\xff\xd8"), BYTES("\0")},
+        {FORMAT_HDR, NULL, BYTES("#?RADIANCE\n"), BYTES("a=b\n")},
+        {FORMAT_HDR, NULL, BYTES("#?RADIANCE\n"), BYTES("a")},
+        {FORMAT_TGA, NULL, BYTES(""), BYTES("TRUEVISION-XFILE.\0")},
         // Two attributes of 40 MB. tinyexr accepts headers up to 64 MB.
-        {FORMAT_EXR, NULL, TEXT("v/1\1\2\0\0\0a\0b\0\0\0\x80\2"),
-         TEXT("\0")},
+        {FORMAT_EXR, NULL, BYTES("v/1\1\2\0\0\0a\0b\0\0\0\x80\2"),
+         BYTES("\0")},
     };
-#undef TEXT
+#undef BYTES
     static const struct date unknown;
     for (size_t n = 0; n < COUNT(files); n++) {
         struct endless e = {
@@ -885,10 +1039,14 @@ static void test_info_endless(void)
             files[n].pattern_len, 0,
         };
         struct source src = {&e, 1ull << 32, read_endless};
-        struct system_info info = {.format = files[n].system};
+        struct system_info info = {
+            .format = files[n].system, .icc = made_up,
+        };
         if (files[n].format == FORMAT_SYSTEM) {
             describe_system(&info, &src, &unknown, info_text,
                             sizeof(info_text));
+            // The search was given up.
+            check_line("Color space   made up", __LINE__);
         } else {
             describe_image(files[n].format, &src, &unknown, info_text,
                            sizeof(info_text));
@@ -1054,7 +1212,6 @@ static void test_damaged_info(const char *dir, const char *name)
     enum { COUNT_START = 600, COUNT_END = 30 };
     char path[1024];
     size_t size;
-    clock_t start = clock();
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     char *data = test_read_file(path, &size);
     if (!CHECK(data && size))
@@ -1085,7 +1242,6 @@ static void test_damaged_info(const char *dir, const char *name)
         printf(" %zu\n", strlen(info_text));
         CHECK(is_text(info_text));
     }
-    CHECK((clock() - start) / CLOCKS_PER_SEC < 10);
 
 done:
     free(data);
@@ -1255,10 +1411,12 @@ int main(int argc, char **argv)
         return 1;
     }
     if (info) {
+        limit_cpu_time();
         test_damaged_info(argv[1], argv[2]);
     } else if (argc == 3) {
         test_damaged(argv[1], argv[2]);
     } else {
+        limit_cpu_time();
         test_format();
         test_pixels();
         test_orient();
@@ -1272,10 +1430,13 @@ int main(int argc, char **argv)
         test_inverted_exist(argv[1]);
         test_info_text();
         test_info_buffer();
+        test_info_copy();
         test_info_file();
         test_info_hdr_size();
         test_info_attributes(argv[1]);
         test_info_taken();
+        test_info_fill(argv[1]);
+        test_info_sof();
         test_info_system(argv[1]);
         test_info_endless();
         test_icc();

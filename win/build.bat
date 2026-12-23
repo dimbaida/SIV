@@ -1,5 +1,5 @@
 @echo off
-rem Builds SIV.exe. Needs Visual Studio with "C++ Clang tools for Windows".
+rem Builds siv.exe. Needs Visual Studio with "C++ Clang tools for Windows".
 setlocal
 cd /d "%~dp0.."
 
@@ -27,10 +27,10 @@ for %%s in (ps_image ps_text ps_solid ps_histogram) do (
     fxc /nologo /O3 /T ps_4_0 /E %%s /Fh build\win\%%s.h win\src\shader.hlsl >nul || exit /b 1
 )
 rc /nologo /fo build\win\siv.res win\src\siv.rc || exit /b 1
-clang-cl %CFLAGS% /W4 /Ibuild\win /Icore /Ithird_party /I%EXR%\include /Fobuild\win\ /Febuild\win\SIV.exe ^
+clang-cl %CFLAGS% /W4 /Ibuild\win /Icore /Ithird_party /I%EXR%\include /Fobuild\win\ /Febuild\win\siv.exe ^
     win\src\*.c core\*.c build\win\siv.res build\win\exr.lib ^
     /link /subsystem:windows /opt:ref /opt:icf ^
     user32.lib gdi32.lib shell32.lib shlwapi.lib comdlg32.lib ole32.lib ^
     d3d11.lib dxgi.lib dxguid.lib windowscodecs.lib || exit /b 1
-move /y build\win\SIV.exe SIV.exe >nul || exit /b 1
-echo Built SIV.exe
+move /y build\win\siv.exe siv.exe >nul || exit /b 1
+echo Built siv.exe

@@ -1,6 +1,6 @@
 # Build output
 /build/
-/SIV.exe
+/siv.exe
 *.obj
 *.pdb
 *.ilk

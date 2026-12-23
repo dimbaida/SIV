@@ -17,7 +17,7 @@ Update this section when any of that changes.
 ## Building
 
 - Windows: run `win\build.bat`. It needs Visual Studio with "C++ Clang tools for
-  Windows", and creates `SIV.exe` in the repository root.
+  Windows", and creates `siv.exe` in the repository root.
 - tinyexr is only compiled once. Delete `build/` to redo it.
 - Tests: `tests/run.sh` on a Mac, `tests\run.bat` on Windows after
   `win\build.bat`. GitHub runs both for every pull request.

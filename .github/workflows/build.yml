@@ -45,8 +45,8 @@ jobs:
           exit /b 0
       - uses: actions/upload-artifact@v7
         with:
-          name: SIV-windows
-          path: siv checkout/SIV.exe
+          name: siv-windows
+          path: siv checkout/siv.exe
           if-no-files-found: error
       - name: Code that doesn't compile has to fail
         shell: cmd

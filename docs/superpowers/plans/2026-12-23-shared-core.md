@@ -330,7 +330,7 @@ Expected: both jobs pass.
 Run: `git diff --stat origin/main...HEAD -- third_party`, `grep -rnE 'windows\.h|wchar_t|#import' core`
 Expected: no output from either.
 
-- [ ] **Step 2: Dmytro checks `SIV-windows` from the pull request on a PC**
+- [ ] **Step 2: Dmytro checks `siv-windows` from the pull request on a PC**
 
 A PNG, a JPG photo from a phone, an EXR, an HDR and a TGA: pixel values, histogram and file information as before. Zoom with the wheel and keys, `F`, `0`, resizing the window, panning. Holding `PageDown` in a folder with many images. A file and a folder with Ukrainian names. A text file renamed to `.exr` shows an error.
 

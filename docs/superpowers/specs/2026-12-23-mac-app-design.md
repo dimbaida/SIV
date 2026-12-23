@@ -56,7 +56,7 @@ On an M1 Max with macOS 26, 2026-12-23:
       info.c/.h           file information that needs no system decoder
     tests/                one C program for core/, run on both systems
     mac/
-      build.sh            creates SIV.app in the repository root
+      build.sh            creates siv.app in the repository root
       Info.plist
       src/
         main.m            app, menu, window, input
@@ -132,6 +132,6 @@ Each gets a plan of its own.
 ## Calls made here, easy to change
 
 - macOS 14 or newer, on Apple Silicon only.
-- `SIV.app` is built with a script, like on Windows, without an Xcode project.
+- `siv.app` is built with a script, like on Windows, without an Xcode project.
 - tinyexr is built without libdeflate on the Mac, instead of adding files to
   `third_party/`.

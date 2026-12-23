@@ -4,7 +4,7 @@ SIV (Simple Image Viewer) is a small, fast image viewer for looking at channels
 and exact pixel values. There is only a Windows version so far; a Mac version
 is planned.
 
-    SIV.exe [image]
+    siv.exe [image]
 
 Opens PNG, JPG, BMP, GIF, TIFF, TGA, HDR and EXR.
 
@@ -49,10 +49,10 @@ white areas don't hide the rest.
 ## Building
 
 Run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
-component. It creates `SIV.exe` in the repository root.
+component. It creates `siv.exe` in the repository root.
 
 GitHub also builds and tests every pull request and every push to `main`. To
-download `SIV.exe`, open a run on `main` and look under "Artifacts". Builds of
+download `siv.exe`, open a run on `main` and look under "Artifacts". Builds of
 pull requests can contain unreviewed code. Downloads are deleted after 90 days.
 
 Uses [stb_image](https://github.com/nothings/stb) and

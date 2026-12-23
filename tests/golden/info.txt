@@ -478,3 +478,26 @@ tga_rgba_rle.tga
   Row order     top to bottom
   Color space   not specified, shown as sRGB
   Gamma         not specified
+utf8.exr
+  Format        OpenEXR
+  File size     464 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Depth         half
+  Channels      3: B, G, R
+  Compression   none
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)
+  Layout        scanlines, increasing Y
+  Data window   0,0 to 3,2
+  Display win.  0,0 to 3,2
+  Pixel aspect  1
+  owner         Тест ? end
+utf8.hdr
+  Format        Radiance HDR
+  File size     114 bytes
+  OWNER         Тест ? end
+  FORMAT        32-bit_rle_rgbe
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB with a shared exponent, 8 bits each
+  Color space   linear, primaries not specified
+  Gamma         1 (linear)

@@ -354,6 +354,13 @@ write('text.hdr',
                for y in range(H) for x in range(W)))
 
 
+# "Test" in Cyrillic as UTF-8, a byte that is never valid in UTF-8, and "end".
+UTF8_TEXT = '\u0422\u0435\u0441\u0442 '.encode() + b'\xff end'
+write('utf8.hdr',
+      b'#?RADIANCE\nOWNER=' + UTF8_TEXT + b'\nFORMAT=32-bit_rle_rgbe\n\n'
+      b'-Y 3 +X 4\n' + bytes(4 * W * H))
+
+
 # EXR, not compressed.
 
 def attribute(name, kind, value):
@@ -361,7 +368,8 @@ def attribute(name, kind, value):
             struct.pack('<i', len(value)) + value)
 
 
-def exr():
+def exr(more):
+    """more: attributes after the required ones."""
     channels = b''.join(name + b'\0' + struct.pack('<iB3xii', 1, 0, 1, 1)
                         for name in (b'B', b'G', b'R')) + b'\0'
     window = struct.pack('<4i', 0, 0, W - 1, H - 1)
@@ -375,22 +383,7 @@ def exr():
         attribute('pixelAspectRatio', 'float', struct.pack('<f', 1)) +
         attribute('screenWindowCenter', 'v2f', struct.pack('<2f', 0, 0)) +
         attribute('screenWindowWidth', 'float', struct.pack('<f', 1)) +
-        # Primaries that are none of the known ones.
-        attribute('chromaticities', 'chromaticities', struct.pack(
-            '<8f', .7, .3, .2, .7, .15, .05, .33, .34)) +
-        # 20 attributes. They are shown in the order of their names, so one
-        # of each type that is shown comes first, before the limit of 16.
-        attribute('testString', 'string', b'Test comment') +
-        attribute('testFloat', 'float', struct.pack('<f', 0.004)) +
-        attribute('testInt', 'int', struct.pack('<i', -100)) +
-        attribute('testV2f', 'v2f', struct.pack('<2f', 1.5, -2.25)) +
-        attribute('testV3f', 'v3f', struct.pack('<3f', .1, 2, 3e6)) +
-        attribute('testV2i', 'v2i', struct.pack('<2i', 1920, -1080)) +
-        attribute('testRational', 'rational', struct.pack('<iI', 24000,
-                                                          1001)) +
-        b''.join(attribute('zExtraAttribute%02d' % n, 'int',
-                           struct.pack('<i', n)) for n in range(1, 14)) +
-        b'\0')
+        more + b'\0')
     line = struct.pack('<%de' % (3 * W), *(n / 16 for n in range(3 * W)))
     start = len(head) + 8 * H
     size = 8 + len(line)
@@ -400,4 +393,20 @@ def exr():
                      for y in range(H)))
 
 
-write('attributes.exr', exr())
+write('attributes.exr', exr(
+    # Primaries that are none of the known ones.
+    attribute('chromaticities', 'chromaticities', struct.pack(
+        '<8f', .7, .3, .2, .7, .15, .05, .33, .34)) +
+    # 20 attributes. They are shown in the order of their names, so one
+    # of each type that is shown comes first, before the limit of 16.
+    attribute('testString', 'string', b'Test comment') +
+    attribute('testFloat', 'float', struct.pack('<f', 0.004)) +
+    attribute('testInt', 'int', struct.pack('<i', -100)) +
+    attribute('testV2f', 'v2f', struct.pack('<2f', 1.5, -2.25)) +
+    attribute('testV3f', 'v3f', struct.pack('<3f', .1, 2, 3e6)) +
+    attribute('testV2i', 'v2i', struct.pack('<2i', 1920, -1080)) +
+    attribute('testRational', 'rational', struct.pack('<iI', 24000,
+                                                      1001)) +
+    b''.join(attribute('zExtraAttribute%02d' % n, 'int',
+                       struct.pack('<i', n)) for n in range(1, 14))))
+write('utf8.exr', exr(attribute('owner', 'string', UTF8_TEXT)))

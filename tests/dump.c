@@ -82,7 +82,10 @@ static void print_info(const char *path)
     static char text[3 * 4096];
     test_info(path, text, sizeof(text));
     printf("\n");
-    for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+    for (char *line = text, *next; line; line = next) {
+        next = strchr(line, '\n');
+        if (next)
+            *next++ = 0;
         // The date of the file is different in every copy of the samples.
         if (strncmp(line, "Modified", 8))
             printf("  %s\n", line);

@@ -8,6 +8,7 @@
 #include "exr.h"
 
 #include "bytes.h"
+#include "chunks.h"
 #include "describe.h"
 #include "number.h"
 
@@ -21,11 +22,6 @@
 #define MAX_VALUE 72
 // Enough bytes of a text from a file to know that it is longer than MAX_VALUE.
 #define MAX_TEXT 400
-// The search in a PNG or JPG reads at most this many blocks. Real files have a
-// few hundred chunks or segments before the pixels at most, and need up to two
-// blocks for each. Damaged ones could have millions, or gigabytes of nothing.
-#define MAX_BLOCKS 4096
-#define BLOCK_SIZE 4096
 
 // --- Text
 
@@ -111,13 +107,6 @@ static void add(struct info *s, const char *name, const char *fmt, ...)
         s->len = s->pos + 1;
 }
 
-static bool read_at(const struct source *src, uint64_t pos, void *dst,
-                    size_t len)
-{
-    return pos <= src->size && len <= src->size - pos &&
-           src->read(src->user, pos, dst, len);
-}
-
 static void add_date(struct info *s, const char *name, const struct date *d)
 {
     if (d->year) {
@@ -171,35 +160,6 @@ static void add_size(struct info *s, int64_t w, int64_t h)
         (long long)h, mp, ratio, (double)w / h);
 }
 
-// Reads small pieces one after the other, without a call to the app for each.
-struct blocks {
-    const struct source *src;
-    uint64_t pos;
-    size_t len;
-    int count;
-    uint8_t data[BLOCK_SIZE];
-};
-
-// len bytes at pos, valid until the next call. NULL if they are behind the end
-// of the file or can't be read, or if there were too many blocks.
-static const uint8_t *peek(struct blocks *b, uint64_t pos, size_t len)
-{
-    if (pos >= b->pos && pos - b->pos <= b->len &&
-        len <= b->len - (size_t)(pos - b->pos))
-        return b->data + (pos - b->pos);
-    uint64_t size = b->src->size;
-    if (pos > size || len > size - pos || b->count == MAX_BLOCKS)
-        return NULL;
-    b->count++;
-    b->pos = pos;
-    b->len = (size_t)MIN(size - pos, BLOCK_SIZE);
-    if (!read_at(b->src, pos, b->data, b->len)) {
-        b->len = 0;
-        return NULL;
-    }
-    return b->data;
-}
-
 // --- PNG
 
 struct png {
@@ -213,35 +173,24 @@ struct png {
 
 static void read_png(struct png *png, const struct source *src)
 {
-    struct blocks b = {.src = src};
-    uint64_t pos = 8;
-    const uint8_t *p = peek(&b, 0, 8);
-    if (!p || memcmp(p, "\x89PNG\r\n\x1a\n", 8))
-        return;
-    while ((p = peek(&b, pos, 8))) {
-        if (!memcmp(p + 4, "IDAT", 4) || !memcmp(p + 4, "IEND", 4)) {
-            png->complete = true;
-            return;
-        }
-        uint32_t len = be32(p);
-        p = peek(&b, pos, 8 + MIN(len, sizeof(png->ihdr)));
-        if (!p)
-            return;
-        const uint8_t *d = p + 8;
-        if (!memcmp(p + 4, "IHDR", 4) && len == sizeof(png->ihdr)) {
+    struct chunks c = {.src = src};
+    struct chunk chunk;
+    while (png_next(&c, &chunk)) {
+        const uint8_t *d = chunk.data;
+        uint32_t len = chunk.len;
+        if (!memcmp(chunk.type, "IHDR", 4) && len == sizeof(png->ihdr)) {
             memcpy(png->ihdr, d, sizeof(png->ihdr));
             png->valid = true;
-        } else if (!memcmp(p + 4, "gAMA", 4) && len == 4) {
+        } else if (!memcmp(chunk.type, "gAMA", 4) && len == 4) {
             png->gamma = be32(d);
-        } else if (!memcmp(p + 4, "sRGB", 4) && len == 1) {
+        } else if (!memcmp(chunk.type, "sRGB", 4) && len == 1) {
             png->intent = d[0];
-        } else if (!memcmp(p + 4, "iCCP", 4)) {
-            png->has_icc = true;
-        } else if (!memcmp(p + 4, "cICP", 4) && len == 4) {
+        } else if (!memcmp(chunk.type, "cICP", 4) && len == 4) {
             memcpy(png->cicp, d, 4);
         }
-        pos += 12ull + len;
+        png->has_icc |= chunk.is_profile;
     }
+    png->complete = c.complete;
 }
 
 static void add_png(struct info *s, const struct png *png)
@@ -311,47 +260,17 @@ static void read_sof(struct jpeg *jpeg, int marker, const uint8_t *data,
 
 static void read_jpeg(struct jpeg *jpeg, const struct source *src)
 {
-    static const char icc[] = "ICC_PROFILE"; // the 0 is a part of it
-    struct blocks b = {.src = src};
-    uint64_t pos = 2;
-    const uint8_t *p = peek(&b, 0, 2);
-    if (!p || memcmp(p, "\xff\xd8", 2))
-        return;
-    while ((p = peek(&b, pos, 2))) {
-        int marker = p[1];
-        // Decoders skip fill bytes, and anything else between segments.
-        if (p[0] != 0xff || marker == 0xff || marker == 0) {
-            pos++;
-            continue;
-        }
-        // Markers without a length.
-        if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-            pos += 2;
-            continue;
-        }
-        // The pixels or the end of the image.
-        if (marker == 0xda || marker == 0xd9) {
-            jpeg->complete = true;
-            return;
-        }
-        p = peek(&b, pos, 4);
-        uint32_t len = p ? be16(p + 2) : 0;
-        if (len < 2)
-            return;
-        pos += 4;
-        len -= 2;
-        p = peek(&b, pos, MIN(len, 12));
-        if (!p)
-            return;
+    struct chunks c = {.src = src};
+    struct chunk chunk;
+    while (jpeg_next(&c, &chunk)) {
+        int marker = chunk.marker;
         // 0xc4, 0xc8 and 0xcc are something else.
-        if (marker == 0xc0 || (marker > 0xc0 && marker < 0xd0 && marker % 4)) {
-            if (!jpeg->marker)
-                read_sof(jpeg, marker, p, len);
-        } else if (marker == 0xe2 && len >= sizeof(icc)) {
-            jpeg->has_icc |= !memcmp(p, icc, sizeof(icc));
-        }
-        pos += len;
+        if (!jpeg->marker && marker >= 0xc0 && marker < 0xd0 &&
+            (marker == 0xc0 || marker % 4))
+            read_sof(jpeg, marker, chunk.data, chunk.len);
+        jpeg->has_icc |= chunk.is_profile;
     }
+    jpeg->complete = c.complete;
 }
 
 static void add_jpeg(struct info *s, const struct jpeg *jpeg)
@@ -411,6 +330,8 @@ static void add_color(struct info *s, const struct system_info *info,
                       const struct png *png, bool may_have_icc)
 {
     const struct icc *icc = &info->icc;
+    const char *shown = info->is_float ? "linear" : "sRGB";
+    bool known = true;
     // The PNG chunks are in order of precedence.
     if (png->cicp[0]) {
         add(s, "Color space", "%s (cICP)", cicp_primaries(png->cicp[0]));
@@ -429,14 +350,16 @@ static void add_color(struct info *s, const struct system_info *info,
         add(s, "Color space", "Adobe RGB (EXIF)");
         add(s, "Gamma", "2.2");
     } else {
-        add(s, "Color space", "not specified, shown as %s",
-            info->is_float ? "linear" : "sRGB");
-        if (!png->gamma)
+        bool unsure = info->icc_unsure && may_have_icc;
+        add(s, "Color space", "%s, shown as %s",
+            unsure ? "unknown" : "not specified", shown);
+        if (!unsure && !png->gamma)
             add(s, "Gamma", "not specified");
+        known = false;
     }
     if (png->gamma) {
-        add(s, png->cicp[0] || png->has_icc || png->intent >= 0 ?
-               "gAMA chunk" : "Gamma", "%.4g (stored as %.5g)",
+        // There is a line "Gamma" already if the color space is known.
+        add(s, known ? "gAMA chunk" : "Gamma", "%.4g (stored as %.5g)",
             100000.0 / png->gamma, png->gamma / 100000.0);
     }
 }
@@ -530,7 +453,7 @@ static void add_system(struct info *s, const struct system_info *info,
 static void add_tga(struct info *s, const struct source *src)
 {
     uint8_t h[18], footer[26], gamma[4];
-    if (!read_at(src, 0, h, sizeof(h)))
+    if (!source_read(src, 0, h, sizeof(h)))
         return;
 
     int type = h[2] & 7, bits = type == 1 ? h[7] : h[16];
@@ -544,12 +467,13 @@ static void add_tga(struct info *s, const struct source *src)
     // Version 2 files can have an extension area with a gamma value.
     bool has_gamma = false;
     if (src->size > sizeof(footer) &&
-        read_at(src, src->size - sizeof(footer), footer, sizeof(footer)) &&
+        source_read(src, src->size - sizeof(footer), footer,
+                    sizeof(footer)) &&
         !memcmp(footer + 8, "TRUEVISION-XFILE", 16))
     {
         uint32_t ext = le32(footer);
-        has_gamma = ext && read_at(src, ext + 478ull, gamma, sizeof(gamma)) &&
-                    le16(gamma + 2);
+        has_gamma = ext && source_read(src, ext + 478ull, gamma,
+                                       sizeof(gamma)) && le16(gamma + 2);
     }
     if (has_gamma)
         add(s, "Gamma", "%.4g", (double)le16(gamma) / le16(gamma + 2));
@@ -590,7 +514,7 @@ static void add_hdr(struct info *s, const struct source *src)
     char text[4096];
     size_t len = (size_t)MIN(src->size, sizeof(text) - 1);
     bool primaries = false, first = true;
-    if (!read_at(src, 0, text, len))
+    if (!source_read(src, 0, text, len))
         len = 0;
     text[len] = 0;
 
@@ -624,7 +548,8 @@ static void add_hdr(struct info *s, const struct source *src)
 static exr_result read_exr(void *user, uint64_t off, uint64_t len, void *dst)
 {
     const struct source *src = user;
-    return read_at(src, off, dst, (size_t)len) ? EXR_SUCCESS : EXR_ERROR_IO;
+    return source_read(src, off, dst, (size_t)len) ? EXR_SUCCESS :
+                                                     EXR_ERROR_IO;
 }
 
 static void add_exr_primaries(struct info *s, const exr_header *hdr)

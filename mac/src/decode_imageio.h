@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ImageIO/ImageIO.h>
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -10,3 +11,5 @@
 // the stored ones. On failure, returns NULL and writes the reason to err.
 struct image *decode_imageio(const void *data, size_t size, const char **note,
                              char *err, size_t err_len);
+// The name of one of these formats, or NULL if it is something else.
+const char *imageio_format(CGImageSourceRef source);

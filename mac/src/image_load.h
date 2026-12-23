@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/stat.h>
 
 #include "image.h"
 
@@ -11,3 +12,7 @@
 // err, as UTF-8.
 struct image *image_load(const char *path, const char **note, char *err,
                          size_t err_len);
+
+// Opens a regular file for reading, without waiting if it is a pipe. On
+// failure, returns -1 and writes the reason to err.
+int image_open(const char *path, struct stat *st, char *err, size_t err_len);

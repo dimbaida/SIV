@@ -1,0 +1,344 @@
+alpha.psd
+  Format        other
+  File size     180 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+anim.gif
+  Format        GIF
+  File size     113 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+  Frames        3, showing the first
+cicp.png
+  Format        PNG
+  File size     159 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 16 bits per channel
+  Compression   Deflate
+  Pixel format  16 bits per channel, RGB
+  Color space   Display P3 (cICP)
+  Gamma         sRGB curve (about 2.2)
+clear_palette.png
+  Format        PNG
+  File size     136 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     palette, 4 bits per index
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+cmyk.tif
+  Format        TIFF
+  File size     302 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, CMYK
+  Compression   none
+  Layout        CMYK
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+exif.jpg
+  Format        JPEG
+  File size     586 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:4:4
+  Color space   Adobe RGB (EXIF)
+  Gamma         2.2
+  Density       300x300 DPI
+  Orientation   EXIF 6 (applied)
+  Camera        Test Camera
+  Exposure      1/250 s
+  Aperture      f/2.8
+  ISO           100
+  Focal length  35 mm
+  Taken         2020-01-02 03:04:05
+  Software      Test Software 1.0
+extra_grayf32.tif
+  Format        TIFF
+  File size     438 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  32 bits per channel, gray + alpha, float
+  Compression   none
+  Layout        gray
+  Color space   not specified, shown as linear
+  Gamma         not specified
+flat_rot6.jpg
+  Format        JPEG
+  File size     677 bytes
+  Resolution    16x8, aspect 2:1 = 2
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:4:4
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+  Orientation   EXIF 6 (applied)
+float.tif
+  Format        TIFF
+  File size     302 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  32 bits per channel, RGB, float
+  Compression   none
+  Layout        RGB
+  Color space   not specified, shown as linear
+  Gamma         not specified
+gamma.png
+  Format        PNG
+  File size     99 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     gray, 8 bits per channel
+  Compression   Deflate
+  Pixel format  8 bits per channel, gray
+  Color space   not specified, shown as sRGB
+  Gamma         2.2 (stored as 0.45455)
+gray.jpg
+  Format        JPEG
+  File size     169 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, gray
+  Compression   JPEG, baseline, gray
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+gray1.png
+  Format        PNG
+  File size     78 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     gray, 1 bits per channel
+  Compression   Deflate
+  Pixel format  1 bit per channel, gray
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+icc.jpg
+  Format        JPEG
+  File size     802 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:4:4
+  Color space   Test Profile v2
+  Gamma         2.199
+  ICC profile   version 2.4, RGB
+icc_parts.jpg
+  Format        JPEG
+  File size     2.81 KB (2886 bytes)
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:4:4
+  Color space   Test Table Profile
+  Gamma         about 1.80 (table of 1024)
+  ICC profile   version 2.4, RGB
+icc_table.tif
+  Format        TIFF
+  File size     2.64 KB (2704 bytes)
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   none
+  Layout        RGB
+  Color space   Test Table Profile
+  Gamma         about 1.80 (table of 1024)
+  ICC profile   version 2.4, RGB
+icc_v2.png
+  Format        PNG
+  File size     604 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 8 bits per channel
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB
+  Color space   Test Profile v2
+  Gamma         2.199
+  ICC profile   version 2.4, RGB
+icc_v4.png
+  Format        PNG
+  File size     604 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 8 bits per channel
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB
+  Color space   Test Profile Тест
+  Gamma         2.4 with linear part
+  ICC profile   version 4.3, RGB
+interlaced.png
+  Format        PNG
+  File size     170 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGBA, 16 bits per channel, interlaced
+  Compression   Deflate
+  Pixel format  16 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+lab.tif
+  Format        TIFF
+  File size     263 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, Lab
+  Compression   none
+  Layout        CIELab
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+lzw_tiled.tif
+  Format        TIFF
+  File size     1.00 KB (1034 bytes)
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   LZW + predictor
+  Layout        RGB, tiled
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+palette_big.tif
+  Format        TIFF
+  File size     388 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, RGB
+  Compression   none
+  Layout        palette
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+plain.jpg
+  Format        JPEG
+  File size     316 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:4:4
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+plain.png
+  Format        PNG
+  File size     107 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     RGB, 8 bits per channel
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+planar.tif
+  Format        TIFF
+  File size     230 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   none
+  Layout        RGB, planar
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+progressive.jpg
+  Format        JPEG
+  File size     551 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, progressive, chroma 4:4:4
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+rgb.bmp
+  Format        BMP
+  File size     90 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+rgb565.bmp
+  Format        BMP
+  File size     146 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, RGB
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+  Density       72x72 DPI
+s420.jpg
+  Format        JPEG
+  File size     321 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:2:0
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+s422.jpg
+  Format        JPEG
+  File size     318 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Pixel format  8 bits per channel, RGB
+  Compression   JPEG, baseline, chroma 4:2:2
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+srgb.png
+  Format        PNG
+  File size     142 bytes
+  Resolution    4x3, aspect 4:3 = 1.333
+  Stored as     palette, 8 bits per index
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB
+  Color space   sRGB
+  Gamma         sRGB curve (about 2.2)
+  gAMA chunk    2.2 (stored as 0.45455)
+tag_twice.tif
+  Format        TIFF
+  File size     890 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  32 bits per channel, RGB, float
+  Compression   none
+  Layout        RGB
+  Color space   not specified, shown as linear
+  Gamma         not specified
+white0_alpha.tif
+  Format        TIFF
+  File size     228 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, gray + alpha
+  Compression   none
+  Layout        gray, white is zero
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+wic_float.tif
+  Format        TIFF
+  File size     578 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  32 bits per channel, RGB, float
+  Compression   none
+  Layout        RGB
+  Color space   not specified, shown as linear
+  Gamma         not specified
+wic_gray16.png
+  Format        PNG
+  File size     143 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     gray, 16 bits per channel
+  Compression   Deflate
+  Pixel format  16 bits per channel, gray
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+wic_orient6.tif
+  Format        TIFF
+  File size     263 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Pixel format  8 bits per channel, RGB
+  Compression   none
+  Layout        RGB
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+  Orientation   EXIF 6 (applied)
+wic_palette.png
+  Format        PNG
+  File size     149 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     palette, 8 bits per index
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+wic_rgba16.png
+  Format        PNG
+  File size     353 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     RGBA, 16 bits per channel
+  Compression   Deflate
+  Pixel format  16 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified
+wic_rgba8.png
+  Format        PNG
+  File size     213 bytes
+  Resolution    7x5, aspect 7:5 = 1.4
+  Stored as     RGBA, 8 bits per channel
+  Compression   Deflate
+  Pixel format  8 bits per channel, RGB + alpha
+  Color space   not specified, shown as sRGB
+  Gamma         not specified

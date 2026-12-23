@@ -1,6 +1,6 @@
 // Tests of tiff_info.c.
 //
-//   test_tiff mac/tests/samples
+//   test_tiff mac/tests/samples tests/info
 //
 // Ends with the line "passed".
 #include <stdio.h>
@@ -49,11 +49,19 @@ static const struct {
     {"rgb_colormap.tif", 8, 3, 2, 1, false, false, false, 0},
 };
 
+// Counts its reads from 0 for each file.
+static bool read_info(const void *data, size_t size, struct tiff_info *info)
+{
+    struct test_memory memory = {.data = data, .size = size};
+    struct source src = test_source(&memory);
+    return tiff_info_read(&src, info);
+}
+
 static void test_sample(size_t n, const void *data, size_t size)
 {
     struct tiff_info info;
     int before = failed;
-    CHECK(tiff_info_read(data, size, &info));
+    CHECK(read_info(data, size, &info));
     CHECK(info.w == 7 && info.h == 5);
     CHECK(info.bits == files[n].bits);
     CHECK(info.samples == files[n].samples);
@@ -97,9 +105,83 @@ static void test_counts(const uint8_t *data, size_t size)
         }
         struct tiff_info info;
         CHECK(found);
-        CHECK(tiff_info_read(copy, size + 2000, &info) == counts[n].ok);
+        CHECK(read_info(copy, size + 2000, &info) == counts[n].ok);
         free(copy);
     }
+}
+
+// Reads the file with one entry changed: the byte at offset gets a new value.
+// Room is added after the file.
+static bool read_patched(const uint8_t *data, size_t size, int tag, int offset,
+                         uint32_t value, int bytes, struct tiff_info *info)
+{
+    const size_t room = 300000;
+    uint8_t *copy = calloc(1, size + room);
+    if (!CHECK(copy))
+        return false;
+    memcpy(copy, data, size);
+    bool found = false;
+    for (int n = 0; n < copy[8] && !found; n++) {
+        uint8_t *entry = copy + 10 + n * 12;
+        found = entry[0] + entry[1] * 256 == tag;
+        for (int b = 0; b < bytes && found; b++)
+            entry[offset + b] = (uint8_t)(value >> b * 8);
+    }
+    CHECK(found);
+    bool ok = read_info(copy, size + room, info);
+    free(copy);
+    return ok;
+}
+
+// The tags that are only for the file information never cause a refusal, and
+// are found even if something else does.
+static void test_optional(const char *dir)
+{
+    enum { TAG = 0, TYPE = 2, COUNTER = 4 };
+    char path[1024];
+    size_t tiled_size, icc_size;
+    snprintf(path, sizeof(path), "%s/lzw_tiled.tif", dir);
+    uint8_t *tiled = test_read_file(path, &tiled_size);
+    snprintf(path, sizeof(path), "%s/icc_table.tif", dir);
+    uint8_t *icc = test_read_file(path, &icc_size);
+    struct tiff_info info;
+    if (!CHECK(tiled && icc))
+        goto done;
+
+    CHECK(read_info(tiled, tiled_size, &info));
+    CHECK(info.predictor && info.tiled && !info.icc_pos && !info.icc_size);
+    // Damaged.
+    CHECK(read_patched(tiled, tiled_size, 317, TYPE, 99, 2, &info));
+    CHECK(!info.predictor && info.tiled);
+    CHECK(read_patched(tiled, tiled_size, 322, COUNTER, 0, 4, &info));
+    CHECK(info.predictor && !info.tiled);
+    // 323 is the height of a tile. As another tag, it is there twice.
+    CHECK(read_patched(tiled, tiled_size, 323, TAG, 317, 2, &info));
+    CHECK(!info.predictor && info.tiled);
+    CHECK(read_patched(tiled, tiled_size, 323, TAG, 322, 2, &info));
+    CHECK(info.predictor && !info.tiled);
+    // Needed for decoding.
+    CHECK(!read_patched(tiled, tiled_size, 259, TYPE, 99, 2, &info));
+    CHECK(info.predictor && info.tiled);
+
+    CHECK(read_info(icc, icc_size, &info));
+    CHECK(!info.predictor && !info.tiled);
+    CHECK(info.icc_size > 128 && info.icc_pos < icc_size &&
+          !memcmp(icc + info.icc_pos + 36, "acsp", 4));
+    CHECK(read_patched(icc, icc_size, 34675, COUNTER, UINT32_MAX, 4, &info));
+    CHECK(!info.icc_pos && !info.icc_size);
+    CHECK(read_patched(icc, icc_size, 279, TAG, 34675, 2, &info));
+    CHECK(!info.icc_pos && !info.icc_size);
+    CHECK(!read_patched(icc, icc_size, 262, TAG, 256, 2, &info));
+    CHECK(info.icc_size > 128);
+
+    // So many bits, formats or extra channels would need too many reads.
+    CHECK(read_patched(icc, icc_size, 258, COUNTER, 65535, 4, &info));
+    CHECK(!read_patched(icc, icc_size, 258, COUNTER, 65536, 4, &info));
+
+done:
+    free(tiled);
+    free(icc);
 }
 
 // Always the same numbers, so that a failure can be repeated.
@@ -144,7 +226,7 @@ static void test_changed(uint8_t *const *data, const size_t *sizes)
         memcpy(copy, data[file], size);
         change(copy, size);
         struct tiff_info info;
-        if (tiff_info_read(copy, size, &info)) {
+        if (read_info(copy, size, &info)) {
             readable++;
             if (!CHECK(info.samples >= 1 && info.bits >= 0 &&
                        info.colors >= 0 && info.colors <= 256))
@@ -160,8 +242,8 @@ static void test_changed(uint8_t *const *data, const size_t *sizes)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        fprintf(stderr, "usage: test_tiff SAMPLES\n");
+    if (argc != 3) {
+        fprintf(stderr, "usage: test_tiff SAMPLES INFO\n");
         return 1;
     }
     uint8_t *data[COUNT(files)];
@@ -179,7 +261,8 @@ int main(int argc, char **argv)
             test_counts(data[n], sizes[n]);
     }
     struct tiff_info info;
-    CHECK(!tiff_info_read("", 0, &info));
+    CHECK(!read_info("", 0, &info));
+    test_optional(argv[2]);
     test_changed(data, sizes);
     for (size_t n = 0; n < COUNT(files); n++)
         free(data[n]);

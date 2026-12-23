@@ -1,6 +1,6 @@
 # Splitting SIV into Windows and Mac development
 
-Status: approved on 2026-12-23. Not started yet.
+Status: done, see docs/superpowers/plans/2026-12-23-win-mac-split.md.
 
 ## Intent
 

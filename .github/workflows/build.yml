@@ -1,0 +1,48 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: siv checkout
+      - name: Leave a broken library from before the move
+        shell: cmd
+        working-directory: siv checkout
+        run: |
+          mkdir build
+          echo broken> build\exr.lib
+      - name: Build
+        shell: cmd
+        working-directory: ${{ runner.temp }}
+        run: call "%GITHUB_WORKSPACE%\siv checkout\win\build.bat"
+      - name: Build again, without tinyexr
+        shell: cmd
+        working-directory: ${{ runner.temp }}
+        run: |
+          call "%GITHUB_WORKSPACE%\siv checkout\win\build.bat" > log.txt || (type log.txt & exit /b 1)
+          type log.txt
+          findstr /c:"Building tinyexr" log.txt && exit /b 1
+          exit /b 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SIV-windows
+          path: siv checkout/SIV.exe
+          if-no-files-found: error
+      - name: Code that doesn't compile has to fail
+        shell: cmd
+        working-directory: siv checkout
+        run: |
+          echo #error test> win\src\broken.c
+          call win\build.bat && exit /b 1
+          exit /b 0

@@ -5,22 +5,23 @@ Small, fast, native image viewer for checking channels and exact pixel values.
 
 ## Current state
 
-- Only the Windows app exists (Win32, Direct3D 11, WIC), in `src/`.
-- Approved but not started: splitting the repository into `win/`, `mac/` and a
-  shared `core/`. Read `docs/superpowers/specs/2026-12-23-win-mac-split-design.md`
-  before moving files or starting Mac work.
+- Only the Windows app exists (Win32, Direct3D 11, WIC), in `win/`.
+- `mac/` has only a README, and the shared `core/` doesn't exist yet.
+- The split into `win/` and `mac/` is done. Read
+  `docs/superpowers/specs/2026-12-23-win-mac-split-design.md` before starting
+  Mac work or adding `core/`.
 - The Mac app needs a design of its own before any code is written.
 
 Update this section when any of that changes.
 
 ## Building
 
-- Windows: run `build.bat`. It needs Visual Studio with "C++ Clang tools for
+- Windows: run `win\build.bat`. It needs Visual Studio with "C++ Clang tools for
   Windows", and creates `SIV.exe` in the repository root.
 - tinyexr is only compiled once. Delete `build/` to redo it.
 - There are no automated tests yet.
-- The Windows app can't be built or run on a Mac. When working there, say that
-  Windows changes are untested.
+- The Windows app can't be built or run on a Mac. GitHub builds it for every
+  pull request, but say that changes made on a Mac haven't been run.
 
 ## Rules
 

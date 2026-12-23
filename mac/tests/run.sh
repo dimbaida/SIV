@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the Mac app without a window: that the values of images are those in
-# tests/golden and expected.txt, and the tests in test_load.m. The results are
-# in build/mac/app-tests.
+# tests/golden and expected.txt, and the tests in test_load.m and test_tiff.c.
+# The results are in build/mac/app-tests.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -18,7 +18,7 @@ ROOT=../../..
 WARN="-Wall -Wextra"
 INCLUDE="-I$ROOT/core -I$ROOT/mac/src -I$ROOT/tests -I$ROOT/third_party
     -I$ROOT/third_party/tinyexr/include"
-ls $ROOT/core/*.c $ROOT/tests/dump.c |
+ls $ROOT/core/*.c $ROOT/mac/src/*.c $ROOT/mac/tests/*.c $ROOT/tests/dump.c |
     xargs -P "$JOBS" -n 1 clang $CFLAGS $SANITIZE $WARN $INCLUDE -c
 ls $ROOT/mac/src/*.m $ROOT/mac/tests/*.m |
     xargs -P "$JOBS" -n 1 clang -fobjc-arc $CFLAGS $SANITIZE $WARN $INCLUDE -c
@@ -26,11 +26,11 @@ ls $ROOT/mac/src/*.m $ROOT/mac/tests/*.m |
 clang $CFLAGS $SANITIZE $WARN $INCLUDE -Dtest_load=core_test_load -c \
     $ROOT/tests/load_core.c
 SHARED="load_mac.o load_core.o"
-for source in $ROOT/core/*.c $ROOT/mac/src/*.m; do
+for source in $ROOT/core/*.c $ROOT/mac/src/*.[cm]; do
     name=${source##*/}
     SHARED="$SHARED ${name%.*}.o"
 done
-for name in dump test_load; do
+for name in dump test_load test_tiff; do
     clang $CFLAGS $SANITIZE -o $name $name.o $SHARED ../exr.a \
         -framework Foundation -framework CoreGraphics -framework ImageIO
 done
@@ -59,6 +59,12 @@ compare wic_histogram tests/golden/wic_histogram.txt histogram \
 compare images mac/tests/expected.txt images \
     $(ls $SAMPLES/* | grep -v -e /cmyk -e /lab -e /flat)
 echo "All results are the same as in tests/golden and expected.txt."
+
+echo "Testing damaged TIFF directories..."
+# Unlike the libraries of macOS, this also works with unaligned addresses, see
+# tests/run.sh.
+${GUARD:+$GUARD MALLOC_STRICT_SIZE=1} $OUT/test_tiff $SAMPLES 2>&1 |
+    { grep -v ^GuardMalloc || true; }
 
 echo "Testing loading..."
 $GUARD $OUT/test_load $SAMPLES tests/samples $OUT/files 2>&1 |

@@ -17,6 +17,7 @@
 #pragma clang diagnostic pop
 
 #include "decode_imageio.h"
+#include "tiff_info.h"
 
 // How the bytes from ImageIO are laid out.
 struct layout {
@@ -112,6 +113,7 @@ static bool get_layout(CGImageRef src, size_t data_size, struct layout *lay)
         return false;
 
     // The value that means black and the one that means white, for each color.
+    // Wrong for some TIFFs, see decode().
     const CGFloat *range = CGImageGetDecode(src);
     if (range && colors == 1 && !lay->is_float && range[0] == 1 &&
         range[1] == 0) {
@@ -178,17 +180,11 @@ static struct image *copy_pixels(const struct layout *lay, const void *src)
     return img;
 }
 
-// Numbers of colors in a palette, which are the stored RGB values.
+// src has numbers of colors. colors are their RGB values.
 static struct image *copy_palette(const struct layout *lay, const uint8_t *src,
-                                  CGColorSpaceRef space, char *err,
-                                  size_t err_len)
+                                  const uint8_t *colors, size_t count,
+                                  char *err, size_t err_len)
 {
-    uint8_t colors[256 * 3];
-    size_t count = CGColorSpaceGetColorTableCount(space);
-    if (count > 256)
-        return fail("not a supported pixel layout", err, err_len);
-    CGColorSpaceGetColorTable(space, colors);
-
     struct image *img = image_alloc(lay->w, lay->h, DEPTH_U8);
     if (!img)
         return fail("out of memory", err, err_len);
@@ -205,6 +201,90 @@ static struct image *copy_palette(const struct layout *lay, const uint8_t *src,
         }
     }
     return img;
+}
+
+// tiff is NULL for other formats.
+static struct image *load_palette(CGImageRef src, NSData *data,
+                                  const struct tiff_info *tiff, char *err,
+                                  size_t err_len)
+{
+    static const char unknown[] = "not a supported pixel layout";
+    struct layout lay;
+    if (!get_layout(src, data.length, &lay) || lay.bits != 8 ||
+        lay.values != 1 || CGImageGetDecode(src))
+        return fail(unknown, err, err_len);
+
+    uint8_t colors[256 * 3];
+    CGColorSpaceRef space = CGImageGetColorSpace(src);
+    size_t count = CGColorSpaceGetColorTableCount(space);
+    if (tiff) {
+        // It has 16 bits, and ImageIO rounds 0xaeae to 0xaf. Programs write 8
+        // bits as v * 257 or v * 256, so the upper half is right for both.
+        count = (size_t)tiff->colors;
+        if (tiff->bits < 1 || tiff->bits > 8 || count != 1u << tiff->bits)
+            return fail(unknown, err, err_len);
+        for (size_t n = 0; n < count * 3; n++)
+            colors[n] = (uint8_t)(tiff->palette[n % 3][n / 3] >> 8);
+    } else {
+        if (count > 256 || CGColorSpaceGetModel(CGColorSpaceGetBaseColorSpace(
+                space)) != kCGColorSpaceModelRGB)
+            return fail(unknown, err, err_len);
+        CGColorSpaceGetColorTable(space, colors);
+    }
+    return copy_palette(&lay, data.bytes, colors, count, err, err_len);
+}
+
+// Why the values of a TIFF would be wrong, or NULL if they are right. ImageIO
+// reports none of this. info is NULL if it can't be read. Then only float
+// values without alpha are certain: integers could be signed, alpha could be
+// stored separately, and colors could be from a palette.
+static const char *tiff_problem(const struct tiff_info *info, CGImageRef src)
+{
+    static const char unknown[] = "not a supported pixel layout";
+    CGImageAlphaInfo alpha = CGImageGetAlphaInfo(src);
+    bool has_alpha = alpha != kCGImageAlphaNone &&
+                     alpha != kCGImageAlphaNoneSkipLast;
+    bool is_float = CGImageGetBitmapInfo(src) & kCGBitmapFloatComponents;
+    CGColorSpaceModel model = CGColorSpaceGetModel(CGImageGetColorSpace(src));
+    bool gray = model == kCGColorSpaceModelMonochrome;
+    bool rgb = model == kCGColorSpaceModelRGB;
+    if (!info) {
+        return is_float && !has_alpha && (gray || rgb) ? NULL :
+               "the directory of the TIFF is damaged or unusual";
+    }
+
+    if (info->sample_format == 2)
+        return "signed values aren't supported";
+    // 4 is "undefined", which programs use for unsigned.
+    if (info->sample_format != (is_float ? 3 : 1) &&
+        (is_float || info->sample_format != 4))
+        return unknown;
+    if (!info->bits)
+        return unknown;
+
+    // What the values mean has to be what ImageIO made of it. 6 is YCbCr, which
+    // it converts to RGB, like in a JPG.
+    int kind = info->photometric;
+    // It swaps red and blue.
+    if (kind == 6 && info->compression != 7)
+        return "YCbCr is only supported in JPG compression";
+    if (gray != (kind == 0 || kind == 1) || rgb != (kind == 2 || kind == 6) ||
+        (model == kCGColorSpaceModelIndexed) != (kind == 3))
+        return unknown;
+
+    int extra = info->samples - (int)CGColorSpaceGetNumberOfComponents(
+        CGImageGetColorSpace(src));
+    // It returns 255 or NaN instead of alpha.
+    if (info->separate && (extra > 0 || has_alpha))
+        return "alpha stored separately from the colors isn't supported";
+    // Of several extra values, it isn't known which one it returns.
+    if (extra < 0 || (extra > 1 && has_alpha) ||
+        (info->has_alpha && !has_alpha))
+        return unknown;
+    // It mixes up signed and unsigned values of a and b.
+    if (info->separate && model == kCGColorSpaceModelLab)
+        return unknown;
+    return NULL;
 }
 
 static bool all_zero(const struct image *img)
@@ -241,10 +321,19 @@ static struct image *convert(CGImageRef src, NSData *data, char *err,
     CGImageAlphaInfo alpha = CGImageGetAlphaInfo(src);
     if (alpha != kCGImageAlphaNone && alpha != kCGImageAlphaNoneSkipLast)
         return fail("not a supported pixel layout", err, err_len);
+    // Rows that are missing would become black.
+    size_t row = CGImageGetBytesPerRow(src);
+    if (row < (CGImageGetWidth(src) * CGImageGetBitsPerPixel(src) + 7) / 8 ||
+        data.length / row < CGImageGetHeight(src))
+        return fail("not a supported pixel layout", err, err_len);
 
+    // ARC would release these objects before the last use of the pointers in
+    // them, here and in decode().
     // Drawing src itself would decode it again, and not report errors.
+    NS_VALID_UNTIL_END_OF_SCOPE
     id provider = CFBridgingRelease(CGDataProviderCreateWithCFData(
         (__bridge CFDataRef)data));
+    NS_VALID_UNTIL_END_OF_SCOPE
     id copy = CFBridgingRelease(CGImageCreate(
         CGImageGetWidth(src), CGImageGetHeight(src),
         CGImageGetBitsPerComponent(src), CGImageGetBitsPerPixel(src),
@@ -265,8 +354,10 @@ static struct image *convert(CGImageRef src, NSData *data, char *err,
     CGBitmapInfo info = (CGBitmapInfo)kCGImageAlphaNoneSkipLast |
                         (deep ? kCGBitmapByteOrder16Little :
                                 kCGBitmapByteOrderDefault);
+    NS_VALID_UNTIL_END_OF_SCOPE
     id space = CFBridgingRelease(CGColorSpaceCreateWithName(
         kCGColorSpaceSRGB));
+    NS_VALID_UNTIL_END_OF_SCOPE
     id context = CFBridgingRelease(CGBitmapContextCreate(
         img->pixels, w, h, deep ? 16 : 8, stride,
         (__bridge CGColorSpaceRef)space, info));
@@ -297,6 +388,7 @@ static struct image *decode(NSData *file, bool *converted, char *err,
         (id)kCGImageSourceShouldCache: @NO,
     };
     CFDictionaryRef cf_options = (__bridge CFDictionaryRef)options;
+    NS_VALID_UNTIL_END_OF_SCOPE
     id holder = CFBridgingRelease(CGImageSourceCreateWithData(
         (__bridge CFDataRef)file, cf_options));
     CGImageSourceRef source = (__bridge CGImageSourceRef)holder;
@@ -320,6 +412,7 @@ static struct image *decode(NSData *file, bool *converted, char *err,
                     err_len);
     }
 
+    NS_VALID_UNTIL_END_OF_SCOPE
     id image = CFBridgingRelease(CGImageSourceCreateImageAtIndex(
         source, 0, cf_options));
     CGImageRef src = (__bridge CGImageRef)image;
@@ -331,34 +424,45 @@ static struct image *decode(NSData *file, bool *converted, char *err,
     // Not drawn, because that applies color profiles and multiplies by alpha.
     // Known to be wrong already in these bytes, on macOS 26: if a TIFF with 8
     // bits has straight alpha that is 0 everywhere, it becomes 255. Nothing
-    // tells it from a TIFF where it is 255. The white of a BMP with 5 bits per
-    // channel is 248, and signed values of a TIFF are read as unsigned.
+    // tells it from a TIFF where it is 255, except its pixels. The white of a
+    // BMP with 5 bits per channel is 248.
     NSData *data = CFBridgingRelease(CGDataProviderCopyData(
         CGImageGetDataProvider(src)));
     if (!data)
         return fail(damaged, err, err_len);
+    CGColorSpaceRef space = CGImageGetColorSpace(src);
+    if (!space)
+        return fail("not a supported pixel layout", err, err_len);
+
+    struct tiff_info info, *tiff = NULL;
+    if (CFEqual(CGImageSourceGetType(source), CFSTR("public.tiff"))) {
+        if (tiff_info_read(file.bytes, file.length, &info) &&
+            info.w == CGImageGetWidth(src) && info.h == CGImageGetHeight(src))
+            tiff = &info;
+        const char *problem = tiff_problem(tiff, src);
+        if (problem)
+            return fail(problem, err, err_len);
+    }
 
     struct image *img;
     struct layout lay;
-    CGColorSpaceRef space = CGImageGetColorSpace(src);
     CGColorSpaceModel model = CGColorSpaceGetModel(space);
-    bool indexed = model == kCGColorSpaceModelIndexed &&
-        CGColorSpaceGetModel(CGColorSpaceGetBaseColorSpace(space)) ==
-        kCGColorSpaceModelRGB;
-    if (!space) {
-        return fail("not a supported pixel layout", err, err_len);
-    } else if (model == kCGColorSpaceModelRGB ||
-               model == kCGColorSpaceModelMonochrome) {
-        if (!get_layout(src, data.length, &lay))
+    if (model == kCGColorSpaceModelRGB ||
+        model == kCGColorSpaceModelMonochrome) {
+        bool known = get_layout(src, data.length, &lay);
+        if (known && tiff) {
+            // ImageIO doesn't tell that 0 is white if there is alpha, and
+            // claims it for gray in old Deflate compression.
+            lay.inverted = tiff->photometric == 0;
+            known = !lay.inverted || !lay.is_float;
+        }
+        if (!known)
             return fail("not a supported pixel layout", err, err_len);
         img = copy_pixels(&lay, data.bytes);
         if (!img)
             return fail("out of memory", err, err_len);
-    } else if (indexed) {
-        if (!get_layout(src, data.length, &lay) || lay.bits != 8 ||
-            lay.values != 1 || lay.inverted || CGImageGetDecode(src))
-            return fail("not a supported pixel layout", err, err_len);
-        img = copy_palette(&lay, data.bytes, space, err, err_len);
+    } else if (model == kCGColorSpaceModelIndexed) {
+        img = load_palette(src, data, tiff, err, err_len);
         if (!img)
             return NULL;
     } else {

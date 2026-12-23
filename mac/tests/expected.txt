@@ -11,7 +11,13 @@ gray16a.png 7x5 u16 5db31a5f9b6232b8
 gray4.png 7x5 u8 35e0a63938b943f6
 gray8.png 7x5 u8 ac88386a87433a99
 gray8a.png 7x5 u8 10d5b265204e71b7
+gray_deflate.tif 7x5 u8 ac88386a87433a99
+palette256.tif 7x5 u8 0080e19139dde7c1
+palette257.tif 7x5 u8 0080e19139dde7c1
 palette4.png 7x5 u8 6ab313419f6c0437
+palette_big.tif 7x5 u8 0080e19139dde7c1
+planar_rgb.tif 7x5 u8 3eddcc67fbd4f85a
+planar_rgba.tif error: alpha stored separately from the colors isn't supported
 rgb.bmp 7x5 u8 3eddcc67fbd4f85a
 rgb.gif 7x5 u8 3eddcc67fbd4f85a
 rgb16.png 7x5 u16 8b81ada56ed51e6b
@@ -19,8 +25,11 @@ rgb8.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_gamma.png 7x5 u8 3eddcc67fbd4f85a
 rgb8_trns.png 7x5 u8 edfb69e6c729a65a
 rgbx.bmp 7x5 u8 3eddcc67fbd4f85a
+signed.tif error: signed values aren't supported
 u10.tif error: macOS can't read 10 bits per channel correctly
 u16_be.tif 7x5 u16 8b81ada56ed51e6b
 u8_premul.tif 7x5 u8 57e9d05405a3cf60
 u8_straight.tif 7x5 u8 57e9d05405a3cf60
 white0.tif 7x5 u8 0a9f36a92da78178
+white0_alpha.tif 7x5 u8 e3f67dbfb6b99e4a
+ycbcr.tif error: YCbCr is only supported in JPG compression

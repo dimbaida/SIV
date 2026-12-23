@@ -39,36 +39,55 @@ def png(w, h, bits, kind, rows, extra=b''):
             extra + chunk(b'IDAT', data) + chunk(b'IEND', b''))
 
 
-# TIFF, not compressed.
+# TIFF.
 
 def tiff(w, h, bits, sample_format, data, orientation=1, photometric=2,
-         samples=3, extra=None, order='<'):
-    """extra: 1 is premultiplied alpha, 2 is straight alpha."""
+         samples=3, extra=None, order='<', planes=1, colors=None,
+         big=False, compression=1):
+    """extra: 1 is premultiplied alpha, 2 is straight alpha. planes: 1, or
+    samples if data has all values of one channel after another. colors: the
+    palette, all red values first. big: BigTIFF.
+    compression: how data is compressed already, 1 is not at all."""
     SHORT, LONG = 3, 4
     tags = [
         (256, SHORT, [w]), (257, SHORT, [h]), (258, SHORT, [bits] * samples),
-        (259, SHORT, [1]), (262, SHORT, [photometric]), (273, LONG, [0]),
+        (259, SHORT, [compression]), (262, SHORT, [photometric]),
+        (273, LONG, [0] * planes),
         (274, SHORT, [orientation]), (277, SHORT, [samples]),
-        (278, SHORT, [h]), (279, LONG, [len(data)]),
+        (278, SHORT, [h]), (279, LONG, [len(data) // planes] * planes),
     ]
+    if planes > 1:
+        tags.append((284, SHORT, [2]))
+    if colors:
+        tags.append((320, SHORT, colors))
     if extra:
         tags.append((338, SHORT, [extra]))
     tags.append((339, SHORT, [sample_format] * samples))
 
     # Values that don't fit into their entry follow the tags, then the pixels.
-    end = 8 + 2 + 12 * len(tags) + 4
-    pixels = end + (2 * 2 * samples if samples > 2 else 0)
+    # BigTIFF has 64 bits for positions, counts and values.
+    start, count, entry, wide = (16, 'Q', 20, 'Q') if big else (8, 'H', 12, 'I')
+    room = struct.calcsize(wide)
+    end = start + struct.calcsize(count) + entry * len(tags) + room
+    pixels = end + sum(size for size in (
+        len(values) * (4 if kind == LONG else 2) for _, kind, values in tags)
+        if size > room)
     entries, more = b'', b''
     for tag, kind, values in tags:
         if tag == 273:
-            values = [pixels]
+            values = [pixels + n * (len(data) // planes)
+                      for n in range(planes)]
         field = struct.pack('%s%d%s' % (order, len(values),
                                         'HI'[kind == LONG]), *values)
-        if len(field) > 4:
+        if len(field) > room:
             more += field
-            field = struct.pack(order + 'I', end + len(more) - len(field))
-        entries += struct.pack(order + 'HHI', tag, kind, len(values))
-        entries += field.ljust(4, b'\0')
-    return ((b'II*\0' if order == '<' else b'MM\0*') +
-            struct.pack(order + 'IH', 8, len(tags)) + entries + bytes(4) +
-            more + data)
+            field = struct.pack(order + wide, end + len(more) - len(field))
+        entries += struct.pack(order + 'HH' + wide, tag, kind, len(values))
+        entries += field.ljust(room, b'\0')
+    head = b'II' if order == '<' else b'MM'
+    if big:
+        head += struct.pack(order + 'HHHQ', 43, 8, 0, start)
+    else:
+        head += struct.pack(order + 'HI', 42, start)
+    return (head + struct.pack(order + count, len(tags)) + entries +
+            bytes(room) + more + data)

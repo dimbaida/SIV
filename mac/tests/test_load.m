@@ -52,6 +52,20 @@ static bool same_pixels(const struct image *a, const struct image *b)
                    (size_t)a->w * a->h * image_pixel_size(a));
 }
 
+// See expected.txt.
+static bool is_refused(const char *name)
+{
+    static const char *const names[] = {
+        "clear_damaged.png", "planar_rgba.tif", "signed.tif", "u10.tif",
+        "ycbcr.tif",
+    };
+    for (size_t n = 0; n < COUNT(names); n++) {
+        if (!strcmp(name, names[n]))
+            return true;
+    }
+    return false;
+}
+
 // Only files that aren't RGB or gray are converted.
 static void test_converted(const char *dir)
 {
@@ -61,9 +75,7 @@ static void test_converted(const char *dir)
         return;
     for (struct dirent *entry; (entry = readdir(d));) {
         const char *name = entry->d_name;
-        // Two can't be opened, see expected.txt.
-        if (name[0] == '.' || !strcmp(name, "u10.tif") ||
-            !strcmp(name, "clear_damaged.png"))
+        if (name[0] == '.' || is_refused(name))
             continue;
         bool want = !strcmp(name, "cmyk.tif") || !strcmp(name, "lab.tif");
         bool converted = !want;

@@ -168,6 +168,55 @@ write('white0.tif', tiff(W, H, 8, 1, b''.join(pack('B', gray)), photometric=0,
                          samples=1))
 expect('white0.tif', 'B', [[(255 - v,) for v, in row] for row in gray])
 
+# ImageIO doesn't say so for this one.
+rows = pick(u8, 0, 3)
+write('white0_alpha.tif', tiff(W, H, 8, 1, b''.join(pack('B', rows)),
+                               photometric=0, samples=2, extra=STRAIGHT))
+expect('white0_alpha.tif', 'B', [[(255 - v, a) for v, a in row]
+                                 for row in rows])
+
+# An old number for Deflate. ImageIO says that 0 is white, but it isn't.
+rows = pick(u8, 0)
+data = zlib.compress(b''.join(pack('B', rows)), 0)
+write('gray_deflate.tif', tiff(W, H, 8, 1, data, photometric=1, samples=1,
+                               compression=32946))
+expect('gray_deflate.tif', 'B', rows)
+
+# All values of one channel after another. ImageIO returns no alpha for these.
+def planar(rows):
+    return bytes(px[c] for c in range(len(rows[0][0])) for row in rows
+                 for px in row)
+
+
+rows = pick(u8, 0, 1, 2)
+write('planar_rgb.tif', tiff(W, H, 8, 1, planar(rows), planes=3))
+expect('planar_rgb.tif', 'B', rows)
+write('planar_rgba.tif', tiff(W, H, 8, 1, planar(u8), samples=4,
+                              extra=STRAIGHT, planes=4))
+expected['planar_rgba.tif'] = ("error: alpha stored separately from the "
+                               "colors isn't supported")
+
+# ImageIO swaps red and blue in these.
+write('ycbcr.tif', tiff(W, H, 8, 1, b''.join(pack('B', rows)), photometric=6))
+expected['ycbcr.tif'] = "error: YCbCr is only supported in JPG compression"
+
+# ImageIO returns these as if they were unsigned.
+write('signed.tif', tiff(W, H, 8, 2, b''.join(pack('B', rows))))
+expected['signed.tif'] = "error: signed values aren't supported"
+
+# Palettes have 16 bits. ImageIO rounds the colors of the first kind wrongly.
+palette = [(0xae, 0x59, 0x2f)] + [color(n, 3)[:3] for n in range(15)]
+rows = grid(W, H, lambda x, y: (x * 3 + y * 5) % 16)
+for name, factor, order, big in (('palette257.tif', 257, '>', False),
+                                 ('palette256.tif', 256, '<', False),
+                                 ('palette_big.tif', 257, '<', True),
+                                 # Some old programs forgot the 16 bits.
+                                 ('palette_8bit.tif', 1, '<', False)):
+    colors = [px[c] * factor for c in range(3) for px in palette]
+    write(name, tiff(W, H, 4, 1, b''.join(pack_bits(rows, 4)), photometric=3,
+                     samples=1, order=order, colors=colors, big=big))
+    expect(name, 'B', [[palette[v] for v in row] for row in rows])
+
 # ImageIO returns the packed bits of these as if they were 16-bit values.
 rows = grid(W, H, lambda x, y: (color(x, y)[0] * 37 + 5) % 1024)
 write('u10.tif', tiff(W, H, 10, 1, b''.join(pack_bits(rows, 10)),

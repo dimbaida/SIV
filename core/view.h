@@ -25,7 +25,8 @@ void view_set_zoom(struct view *v, double zoom, double x, double y);
 // Zooms in by steps, or out if negative, keeping x/y in place.
 void view_step(struct view *v, int steps, double x, double y);
 // For a new window size, which can be 0. img_w and img_h are 0 without an
-// image.
+// image. With FIT_NONE, don't call it without an old size, because the image
+// would jump.
 void view_resize(struct view *v, int old_w, int old_h, int win_w, int win_h,
                  int img_w, int img_h);
 // The image pixel at a window pixel, which can be outside of the image.

@@ -375,11 +375,12 @@ static void test_inverted_exist(const char *dir)
 
 // orig is NULL if the size can be different.
 static void check_damaged(enum image_format format, const void *data,
-                          size_t len, const struct image *orig)
+                          size_t len, int threads, const struct image *orig)
 {
     char err[256] = "";
     fflush(stdout);
-    struct image *img = decode_image(format, data, len, 1, err, sizeof(err));
+    struct image *img = decode_image(format, data, len, threads, err,
+                                     sizeof(err));
     if (!img) {
         printf(" error: %s\n", err);
         CHECK(err[0]);
@@ -411,6 +412,10 @@ static void test_damaged(const char *dir, const char *name)
         fprintf(stderr, "%s: %s\n", path, err);
         goto done;
     }
+    // Like the app, to damage what tinyexr decodes in parallel. Only for
+    // these, because starting threads for every version is slow.
+    int threads = !strcmp(name, "exr_none.exr") ||
+                  !strcmp(name, "exr_zips.exr") ? 4 : 1;
 
     // Each one gets memory of its exact size, so that the address sanitizer
     // sees reading past the end.
@@ -422,7 +427,7 @@ static void test_damaged(const char *dir, const char *name)
         printf("cut off after %zu:", len);
         // "+X 11" without its last digit is a valid size.
         bool same = strcmp(name, "hdr_rgbe.hdr") || len != 45;
-        check_damaged(format, copy, len, same ? img : NULL);
+        check_damaged(format, copy, len, threads, same ? img : NULL);
         free(copy);
     }
 
@@ -436,7 +441,7 @@ static void test_damaged(const char *dir, const char *name)
         memcpy(copy, data, size);
         copy[n] = ~copy[n];
         printf("inverted byte %zu:", n);
-        check_damaged(format, copy, size, NULL);
+        check_damaged(format, copy, size, threads, NULL);
         free(copy);
     }
 
@@ -509,6 +514,15 @@ static void test_view_zoom(void)
     v = (struct view){0.9, 0, 0, FIT_NONE};
     view_step(&v, -1, 0, 0);
     CHECK(v.zoom == exp2(-0.25));
+    // Rounding errors don't add up over many steps.
+    for (int dir = -1; dir <= 1; dir += 2) {
+        v = (struct view){1, 0, 0, FIT_NONE};
+        for (int n = 1; n <= 8 * ZOOM_STEPS; n++) {
+            view_step(&v, dir, 0, 0);
+            if (!CHECK(v.zoom == exp2(dir * n / (double)ZOOM_STEPS)))
+                break;
+        }
+    }
 
     v = (struct view){0.9, 10, 20, FIT_WINDOW};
     view_step(&v, 0, 110, 120);
@@ -530,10 +544,10 @@ static void test_view_zoom(void)
 static void test_view_resize(void)
 {
     struct view v = {3, 10, 20, FIT_NONE};
-    view_resize(&v, 800, 600, 1000, 700, 40, 30);
-    CHECK(view_is(v, 3, 110, 70, FIT_NONE));
+    view_resize(&v, 800, 600, 1000, 701, 40, 30);
+    CHECK(view_is(v, 3, 110, 70.5, FIT_NONE));
     // The position also moves without an image, and in a window of 0 pixels.
-    view_resize(&v, 1000, 700, 999, 0, 0, 0);
+    view_resize(&v, 1000, 701, 999, 0, 0, 0);
     CHECK(view_is(v, 3, 109.5, -280, FIT_NONE));
 
     static const enum fit fits[] = {FIT_SHRINK, FIT_WINDOW};

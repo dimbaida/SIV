@@ -1,6 +1,6 @@
 # Splitting SIV into Windows and Mac development
 
-Status: done, see docs/superpowers/plans/2026-12-23-win-mac-split.md.
+Status: built, not yet checked on a PC. See docs/superpowers/plans/2026-12-23-win-mac-split.md.
 
 ## Intent
 

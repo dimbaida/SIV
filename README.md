@@ -61,7 +61,8 @@ Uses [stb_image](https://github.com/nothings/stb) and
 
 - `win/`: the Windows app.
 - `mac/`: the Mac app, not started yet.
-- `third_party/`: libraries by other people, used by both.
+- `third_party/`: libraries by other people, used by the Windows app now and
+  by the Mac app later.
 
 Code that both apps use goes in `core/`, which is added with the first such
 code. Its rules:
@@ -80,8 +81,8 @@ code. Its rules:
   exact pixel values.
 
 Likely to move, in this order: pixel access, EXR/HDR/TGA decoding, histogram
-counting, zoom and pan, file info parsing. Windows, rendering, text drawing,
-file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
+counting, zoom and pan, file info parsing. Window handling, rendering, text
+drawing, file dialogs and the PNG/JPG/TIFF/GIF/BMP decoders stay native.
 
 Daily work:
 

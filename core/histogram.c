@@ -16,28 +16,16 @@ struct hist_part {
     uint32_t counts[]; // [codes][4]
 };
 
-// fminf() and fmaxf() may return either zero of -0 and 0, which would make the
-// result depend on the order.
-static float min_value(float a, float b)
-{
-    if (a == 0 && b == 0)
-        return signbit(a) ? a : b;
-    return fminf(a, b);
-}
-
-static float max_value(float a, float b)
-{
-    if (a == 0 && b == 0)
-        return signbit(a) ? b : a;
-    return fmaxf(a, b);
-}
-
 static void add_value(struct histogram *h, int c, float v, uint32_t count)
 {
     if (isnan(v))
         return;
-    h->min[c] = min_value(h->min[c], v);
-    h->max[c] = max_value(h->max[c], v);
+    // -0 counts as less than 0, so that the order of the values doesn't matter.
+    // fminf() and fmaxf() may return either of them.
+    if (v <= h->min[c] && (v < h->min[c] || signbit(v)))
+        h->min[c] = v;
+    if (v >= h->max[c] && (v > h->max[c] || !signbit(v)))
+        h->max[c] = v;
     if (v < 0)
         h->below[c] += count;
     else if (v > 1)
@@ -62,8 +50,12 @@ static void merge(struct histogram *dst, const struct histogram *src)
             dst->bins[c][n] += src->bins[c][n];
         dst->below[c] += src->below[c];
         dst->above[c] += src->above[c];
-        dst->min[c] = min_value(dst->min[c], src->min[c]);
-        dst->max[c] = max_value(dst->max[c], src->max[c]);
+        // Like in add_value(). min and max are never NaN.
+        float lo = src->min[c], hi = src->max[c];
+        if (lo <= dst->min[c] && (lo < dst->min[c] || signbit(lo)))
+            dst->min[c] = lo;
+        if (hi >= dst->max[c] && (hi > dst->max[c] || !signbit(hi)))
+            dst->max[c] = hi;
     }
 }
 

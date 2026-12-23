@@ -1,6 +1,6 @@
 # SIV for Mac
 
-Status: draft, waiting for approval.
+Status: approved on 2026-12-23. Not started yet.
 
 ## Intent
 

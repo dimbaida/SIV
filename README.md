@@ -66,11 +66,18 @@ On the Mac:
 - Some rare TIFFs are refused with an error, because macOS doesn't give their
   exact values: for example alpha in a separate plane, signed integers and 10
   bits per channel.
+- TIFFs with more than one channel besides the colors are refused too. Only
+  8-bit RGB with alpha first opens, without the other channels, and the label
+  says so.
 - An 8-bit RGB TIFF with straight alpha that is 0 in every pixel shows alpha as
   255.
-- White in a BMP with 5 bits per channel is 248, not 255.
-- A cut-off PNG is an error. A cut-off JPG, TIFF, GIF or BMP can show wrong
-  pixels in the missing part.
+- Fully transparent pixels of a GIF are shown as 0, not in their stored color.
+- BMP with 5 bits for each channel: values are up to 7 too low, for example
+  white is 248. With 5, 6 and 5 bits they are right. BMPs with unusual color
+  masks, such as 10 bits per channel, are refused.
+- A cut-off or damaged PNG is an error, except if a program saved too few pixels
+  with a right checksum. A cut-off or damaged JPG, TIFF, GIF or BMP can show
+  wrong pixels.
 
 ## Building
 
@@ -81,8 +88,9 @@ On the Mac:
 
 GitHub also builds and tests every pull request and every push to `main`. To
 download `siv.exe` or `siv.app` (in `siv-mac`), open a run on `main` and look
-under "Artifacts". Builds of pull requests can contain unreviewed code.
-Downloads are deleted after 90 days.
+under "Artifacts". `siv-mac` is a zip inside of a zip, so unpack it twice.
+Builds of pull requests can contain unreviewed code. Downloads are deleted after
+90 days.
 
 Uses [stb_image](https://github.com/nothings/stb) and
 [tinyexr](https://github.com/syoyo/tinyexr), see `third_party`.

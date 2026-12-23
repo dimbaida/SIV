@@ -219,12 +219,19 @@ static struct image *load_palette(CGImageRef src, NSData *data,
     size_t count = CGColorSpaceGetColorTableCount(space);
     if (tiff) {
         // It has 16 bits, and ImageIO rounds 0xaeae to 0xaf. Programs write 8
-        // bits as v * 257 or v * 256, so the upper half is right for both.
+        // bits as v * 257 or v * 256, so the upper half is right for both. Some
+        // old ones wrote v itself. Like the tools of libtiff, assume that if no
+        // value is 256 or more.
         count = (size_t)tiff->colors;
         if (tiff->bits < 1 || tiff->bits > 8 || count != 1u << tiff->bits)
             return fail(unknown, err, err_len);
+        int shift = 0;
+        for (size_t n = 0; n < count * 3; n++) {
+            if (tiff->palette[n % 3][n / 3] >= 256)
+                shift = 8;
+        }
         for (size_t n = 0; n < count * 3; n++)
-            colors[n] = (uint8_t)(tiff->palette[n % 3][n / 3] >> 8);
+            colors[n] = (uint8_t)(tiff->palette[n % 3][n / 3] >> shift);
     } else {
         if (count > 256 || CGColorSpaceGetModel(CGColorSpaceGetBaseColorSpace(
                 space)) != kCGColorSpaceModelRGB)

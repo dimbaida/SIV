@@ -209,7 +209,9 @@ palette = [(0xae, 0x59, 0x2f)] + [color(n, 3)[:3] for n in range(15)]
 rows = grid(W, H, lambda x, y: (x * 3 + y * 5) % 16)
 for name, factor, order, big in (('palette257.tif', 257, '>', False),
                                  ('palette256.tif', 256, '<', False),
-                                 ('palette_big.tif', 257, '<', True)):
+                                 ('palette_big.tif', 257, '<', True),
+                                 # Some old programs forgot the 16 bits.
+                                 ('palette_8bit.tif', 1, '<', False)):
     colors = [px[c] * factor for c in range(3) for px in palette]
     write(name, tiff(W, H, 4, 1, b''.join(pack_bits(rows, 4)), photometric=3,
                      samples=1, order=order, colors=colors, big=big))

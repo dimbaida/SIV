@@ -7,7 +7,8 @@ struct icc {
     bool valid;
     // From the profile. What describe_system() writes is always valid UTF-8,
     // but this can be anything. Empty if the profile doesn't say.
-    char name[256], gamma[64], space[5];
+    // The name has room for more than the 72 characters that are shown.
+    char name[320], gamma[64], space[5];
     int major, minor;
 };
 

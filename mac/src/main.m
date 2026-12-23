@@ -49,7 +49,9 @@ static struct {
     NSString *info;
 
     bool magnifier;
-    bool panning;
+    bool magnifier_drawn; // in the last frame
+    bool panning; // with the middle button
+    NSPoint pan_pos; // up to where the image has followed the mouse
     bool zooming; // Cmd was held during the current scroll gesture
     bool in_menu;
     bool mouse_inside; // and the window is the key window
@@ -216,12 +218,13 @@ static bool magnifier_visible(void)
     return s.magnifier && s.shown && s.mouse_inside && !s.panning;
 }
 
-// The magnifier comes with its own cursor.
+// The magnifier comes with its own cursor, but only once it's drawn.
 static void update_cursor(void)
 {
     NSCursor *current = NSCursor.currentCursor;
     if (s.mouse_inside) {
-        [magnifier_visible() ? s.no_cursor : s.cross set];
+        bool empty = magnifier_visible() && s.magnifier_drawn;
+        [empty ? s.no_cursor : s.cross set];
     } else if (current == s.cross || current == s.no_cursor) {
         // Otherwise it's already that of whatever the mouse is over now.
         [NSCursor.arrowCursor set];
@@ -245,21 +248,38 @@ static void set_mouse(NSPoint p, bool over_window)
 {
     bool was_visible = magnifier_visible();
     s.mouse = p;
+    // During a live resize, the cursor is that of the window's edge.
     s.mouse_inside = over_window && s.window.isKeyWindow && !s.in_menu &&
-                     p.x >= 0 && p.y >= 0 && p.x < s.win_w && p.y < s.win_h;
+                     !s.view.inLiveResize && p.x >= 0 && p.y >= 0 &&
+                     p.x < s.win_w && p.y < s.win_h;
     if (was_visible || magnifier_visible())
         redraw();
     update_cursor();
+}
+
+// Returns false if another window is in front at the mouse.
+static bool ask_mouse(void)
+{
+    NSInteger front = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation
+                        belowWindowWithWindowNumber:0];
+    bool over_window = front == s.window.windowNumber;
+    set_mouse(to_pixels(s.window.mouseLocationOutsideOfEventStream),
+              over_window);
+    return over_window;
 }
 
 // For when something else than the mouse has moved, because then macOS sends
 // nothing.
 static void find_mouse(void)
 {
-    NSInteger front = [NSWindow windowNumberAtPoint:NSEvent.mouseLocation
-                        belowWindowWithWindowNumber:0];
-    set_mouse(to_pixels(s.window.mouseLocationOutsideOfEventStream),
-              front == s.window.windowNumber);
+    if (ask_mouse())
+        return;
+    // A panel or menu that was just closed can still be fading out.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2),
+                   dispatch_get_main_queue(), ^{
+        if (!s.mouse_inside)
+            ask_mouse();
+    });
 }
 
 // By position on the keyboard, whatever the layout.
@@ -405,7 +425,6 @@ static void paint(void)
     if (!s.render || !s.win_w || !s.win_h)
         return;
     update_panels();
-    update_cursor();
     // This also works while the window is covered or minimized.
     id<CAMetalDrawable> drawable = [s.layer nextDrawable];
     if (!drawable) {
@@ -436,6 +455,8 @@ static void paint(void)
         magnifier_text(text, sizeof(text), s.shown.img, f.px, f.py);
         f.values = @(text);
     }
+    s.magnifier_drawn = f.values;
+    update_cursor();
     id<MTLCommandBuffer> commands = [s.queue commandBuffer];
     [s.render draw:&f to:drawable.texture in:commands];
     [commands commit];
@@ -535,6 +556,12 @@ static void resize(void)
     }
 }
 
+- (void)viewDidEndLiveResize
+{
+    [super viewDidEndLiveResize];
+    find_mouse();
+}
+
 - (void)keyDown:(NSEvent *)event
 {
     // Not passed on, because that beeps.
@@ -579,27 +606,25 @@ static void resize(void)
 
 // While a button is held, these come instead of mouseMoved:, also when the
 // mouse is outside of the window.
-static void on_drag(NSEvent *event)
-{
-    NSPoint p = mouse_pos(event);
-    if (s.panning)
-        pan(p.x - s.mouse.x, p.y - s.mouse.y);
-    set_mouse(p, true);
-}
-
 - (void)mouseDragged:(NSEvent *)event
 {
-    on_drag(event);
+    set_mouse(mouse_pos(event), true);
 }
 
 - (void)rightMouseDragged:(NSEvent *)event
 {
-    on_drag(event);
+    set_mouse(mouse_pos(event), true);
 }
 
 - (void)otherMouseDragged:(NSEvent *)event
 {
-    on_drag(event);
+    NSPoint p = mouse_pos(event);
+    if (event.buttonNumber == 2 && s.panning) {
+        // Not from s.mouse, which also changes without a drag.
+        pan(p.x - s.pan_pos.x, p.y - s.pan_pos.y);
+        s.pan_pos = p;
+    }
+    set_mouse(p, true);
 }
 
 - (void)otherMouseDown:(NSEvent *)event
@@ -607,7 +632,8 @@ static void on_drag(NSEvent *event)
     if (event.buttonNumber != 2)
         return;
     s.panning = true;
-    set_mouse(mouse_pos(event), true);
+    s.pan_pos = mouse_pos(event);
+    set_mouse(s.pan_pos, true);
     redraw();
 }
 
@@ -705,7 +731,10 @@ static void create_menu(void)
 - (void)mouseLost:(NSNotification *)notification
 {
     (void)notification;
+    // The release of the button can go to somebody else.
+    s.panning = false;
     set_mouse(s.mouse, false);
+    redraw();
 }
 
 - (void)windowChanged:(NSNotification *)notification

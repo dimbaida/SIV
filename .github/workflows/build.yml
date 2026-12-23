@@ -55,3 +55,19 @@ jobs:
           echo #error test> win\src\broken.c
           call win\build.bat && exit /b 1
           exit /b 0
+
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: siv checkout
+      - name: Test
+        working-directory: ${{ runner.temp }}
+        run: '"$GITHUB_WORKSPACE/siv checkout/tests/run.sh"'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results-mac
+          path: siv checkout/build/mac/tests/*.txt

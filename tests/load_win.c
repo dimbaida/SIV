@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include "image_load.h"
 #include "load.h"
 
 struct image *test_load(const char *path, char *err, size_t err_len)

@@ -9,29 +9,23 @@ if not exist build\win\exr.lib (
     exit /b 1
 )
 
-rem The same as in win\build.bat.
-where /q clang-cl && goto build
-set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-set "VS="
-for /f "usebackq delims=" %%i in (`vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath`) do set "VS=%%i"
-if not defined VS (
-    echo Visual Studio with "C++ Clang tools for Windows" not found.
-    exit /b 1
-)
-call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
-set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
-
-:build
-set CFLAGS=/nologo /O2 /MT /std:c11 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS
+call win\tools.bat || exit /b 1
 set OUT=build\win\tests
 if not exist %OUT% mkdir %OUT%
 del /q %OUT%\*.txt 2>nul
-clang-cl %CFLAGS% /W4 /Iwin\src /Ithird_party /Ithird_party\tinyexr\include /Fo%OUT%\ /Fe%OUT%\dump.exe ^
-    tests\dump.c tests\load_win.c win\src\image.c win\src\histogram.c ^
-    build\win\exr.lib shlwapi.lib ole32.lib windowscodecs.lib || exit /b 1
+set FLAGS=%CFLAGS% /W4 /Icore /Iwin\src /Ithird_party /Ithird_party\tinyexr\include /Fo%OUT%\
+clang-cl %FLAGS% /Fe%OUT%\dump.exe ^
+    tests\dump.c tests\load_win.c core\*.c win\src\image_load.c ^
+    win\src\utf8.c win\src\histogram.c ^
+    build\win\exr.lib ole32.lib windowscodecs.lib || exit /b 1
+clang-cl %FLAGS% /Fe%OUT%\test_core.exe ^
+    tests\test_core.c tests\load_core.c core\*.c build\win\exr.lib || exit /b 1
+clang-cl %FLAGS% /Fe%OUT%\test_utf8.exe ^
+    tests\test_utf8.c win\src\utf8.c || exit /b 1
 
 rem wic_ files are only decoded on Windows, so the Mac doesn't compare them.
-rem The conversion of exr_yc may round differently on each system.
+rem The conversion of exr_yc may round differently on each system, so only
+rem test_core checks that one.
 setlocal enabledelayedexpansion
 set "CORE="
 set "WIC="
@@ -71,3 +65,24 @@ for %%t in (core histogram wic wic_histogram) do (
     )
 )
 echo All results are the same as in tests\golden.
+
+echo Testing core...
+%OUT%\test_core tests\samples || exit /b 1
+echo Testing utf8.c...
+%OUT%\test_utf8 || exit /b 1
+
+echo Testing damaged files...
+rem One process for each sample. The pipe makes this wait until all of them are
+rem done. Whether it passed is in the last line of each result.
+(
+    for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
+        start /b %OUT%\test_core tests\samples %%~nxf >%OUT%\damaged_%%~nxf.txt
+    )
+) 2>&1 | more
+for %%f in (tests\samples\exr_* tests\samples\hdr_* tests\samples\tga_*) do (
+    findstr /x /c:"passed" %OUT%\damaged_%%~nxf.txt >nul || (
+        echo Damaged versions of %%~nxf failed, see the end of %OUT%\damaged_%%~nxf.txt.
+        exit /b 1
+    )
+    for /f %%n in ('find /c ":" ^<%OUT%\damaged_%%~nxf.txt') do echo %%~nxf: %%n passed
+)

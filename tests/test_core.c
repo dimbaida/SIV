@@ -1,0 +1,269 @@
+// Tests of core/ that don't fit into the golden files.
+//
+//   test_core tests/samples              everything except damaged files
+//   test_core tests/samples exr_zip.exr  damaged versions of this sample
+//
+// Ends with the line "passed". With damaged files, the last line shows which
+// one it was if it crashes.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "decode.h"
+#include "load.h"
+
+#define COUNT(a) (sizeof(a) / sizeof(*(a)))
+
+static int failed;
+
+#define CHECK(cond) check(cond, #cond, __LINE__)
+
+static bool check(bool ok, const char *text, int line)
+{
+    if (!ok) {
+        fprintf(stderr, "test_core.c:%d: %s\n", line, text);
+        failed++;
+    }
+    return ok;
+}
+
+static void test_format(void)
+{
+    static const char *const system[] = {
+        "a.png", "a.jpg", "a.jpeg", "a.bmp", "a.gif", "a.tif", "a.tiff",
+    };
+    for (size_t n = 0; n < COUNT(system); n++)
+        CHECK(image_format(system[n]) == FORMAT_SYSTEM);
+    CHECK(image_format("a/b.c/x.PNG") == FORMAT_SYSTEM);
+    CHECK(image_format("фото.exr") == FORMAT_EXR);
+    CHECK(image_format("C:\\фото.png\\😀.HdR") == FORMAT_HDR);
+    CHECK(image_format("a.exr/file") == FORMAT_NONE);
+    CHECK(image_format("a.exr\\file") == FORMAT_NONE);
+    CHECK(image_format("exr") == FORMAT_NONE);
+    CHECK(image_format(".tga") == FORMAT_TGA);
+    CHECK(image_format("a.png.txt") == FORMAT_NONE);
+    CHECK(image_format("a.exrs") == FORMAT_NONE);
+    CHECK(image_format("a.ex") == FORMAT_NONE);
+    CHECK(image_format("a.") == FORMAT_NONE);
+    CHECK(image_format("") == FORMAT_NONE);
+}
+
+// The tested pixel is the last one of 2x2, the others are 0.
+static void check_pixel(enum image_depth depth, const void *pixel,
+                        const int want_i[4], const float want_f[4])
+{
+    struct image *img = image_alloc(2, 2, depth);
+    if (!CHECK(img))
+        return;
+    size_t size = image_pixel_size(img);
+    memset(img->pixels, 0, size * 4);
+    memcpy((char *)img->pixels + size * 3, pixel, size);
+
+    int i[4];
+    float f[4];
+    image_get_pixel(img, 1, 1, i, f);
+    for (int c = 0; c < 4; c++) {
+        CHECK(i[c] == want_i[c]);
+        CHECK(isnan(want_f[c]) ? isnan(f[c]) : f[c] == want_f[c]);
+    }
+    image_free(img);
+}
+
+static void test_pixels(void)
+{
+    static const uint8_t u8[4] = {0, 128, 255, 1};
+    check_pixel(DEPTH_U8, u8, (int[4]){0, 128, 255, 1},
+                (float[4]){0, 128 / 255.0f, 1, 1 / 255.0f});
+    static const uint16_t u16[4] = {0, 1, 32768, 65535};
+    check_pixel(DEPTH_U16, u16, (int[4]){0, 1, 32768, 65535},
+                (float[4]){0, 1 / 65535.0f, 32768 / 65535.0f, 1});
+
+    static const float f32[4] = {NAN, -1, 0.5f, 7};
+    static const uint16_t f16[4] = {0x7e00, 0xbc00, 0x3800, 0x4700};
+    static const int ints[4] = {0, 0, 128, 255};
+    check_pixel(DEPTH_F32, f32, ints, f32);
+    check_pixel(DEPTH_F16, f16, ints, f32);
+}
+
+static void test_orient(void)
+{
+    // What 1 2 3 becomes, by orientation.
+    //      4 5 6
+    static const struct {
+        int w, h;
+        char pixels[6];
+    } want[] = {
+        [2] = {3, 2, {3, 2, 1, 6, 5, 4}},
+        [3] = {3, 2, {6, 5, 4, 3, 2, 1}},
+        [4] = {3, 2, {4, 5, 6, 1, 2, 3}},
+        [5] = {2, 3, {1, 4, 2, 5, 3, 6}},
+        [6] = {2, 3, {4, 1, 5, 2, 6, 3}},
+        [7] = {2, 3, {6, 3, 5, 2, 4, 1}},
+        [8] = {2, 3, {3, 6, 2, 5, 1, 4}},
+    };
+    static const enum image_depth depths[] = {
+        DEPTH_U8, DEPTH_U16, DEPTH_F16, DEPTH_F32,
+    };
+    for (size_t d = 0; d < COUNT(depths); d++) {
+        for (int o = 2; o <= 8; o++) {
+            struct image *img = image_alloc(3, 2, depths[d]);
+            if (!CHECK(img))
+                return;
+            // Every byte of a pixel is different.
+            size_t size = image_pixel_size(img);
+            for (size_t n = 0; n < 6 * size; n++)
+                ((char *)img->pixels)[n] = (char)(n % size * 7 + n / size + 1);
+
+            img = image_orient(img, o);
+            if (!CHECK(img))
+                return;
+            CHECK(img->w == want[o].w && img->h == want[o].h);
+            CHECK(img->depth == depths[d]);
+            bool same = true;
+            for (size_t n = 0; n < 6 * size; n++) {
+                same &= ((char *)img->pixels)[n] ==
+                        (char)(n % size * 7 + want[o].pixels[n / size]);
+            }
+            CHECK(same);
+            image_free(img);
+        }
+    }
+}
+
+static void test_check_size(void)
+{
+    char err[256] = "";
+    CHECK(!image_check_size(0, 5, err, sizeof(err)) &&
+          !strcmp(err, "image is empty"));
+    CHECK(!image_check_size(5, -1, err, sizeof(err)) &&
+          !strcmp(err, "image is empty"));
+    CHECK(!image_check_size(16385, 1, err, sizeof(err)) &&
+          !strcmp(err, "16385x1 is too large, the limit is 16384x16384"));
+    CHECK(!image_check_size(1, 5000000000, err, sizeof(err)) &&
+          !strcmp(err, "1x5000000000 is too large, the limit is 16384x16384"));
+    CHECK(image_check_size(16384, 16384, err, sizeof(err)));
+}
+
+// Not in the golden files, because each system may round differently.
+static void test_luminance_chroma(const char *dir)
+{
+    char path[1024], err[256] = "";
+    snprintf(path, sizeof(path), "%s/exr_yc.exr", dir);
+    struct image *img = test_load(path, err, sizeof(err));
+    if (!CHECK(img)) {
+        fprintf(stderr, "%s: %s\n", path, err);
+        return;
+    }
+    CHECK(img->w == 16 && img->h == 12);
+    if (CHECK(img->depth == DEPTH_F32)) {
+        const float *p = img->pixels;
+        bool gray = true, opaque = true;
+        for (int n = 0; n < img->w * img->h; n++) {
+            for (int c = 0; c < 3; c++)
+                gray &= fabsf(p[n * 4 + c] - 0.5f) <= 1e-5f;
+            opaque &= p[n * 4 + 3] == 1;
+        }
+        CHECK(gray);
+        CHECK(opaque);
+    }
+    image_free(img);
+}
+
+// orig is NULL if the size can be different.
+static void check_damaged(enum image_format format, const void *data,
+                          size_t len, const struct image *orig)
+{
+    char err[256] = "";
+    fflush(stdout);
+    struct image *img = decode_image(format, data, len, 1, err, sizeof(err));
+    if (!img) {
+        printf(" error: %s\n", err);
+        CHECK(err[0]);
+        return;
+    }
+    printf(" %dx%d\n", img->w, img->h);
+    CHECK(img->w > 0 && img->w <= IMAGE_MAX_SIZE);
+    CHECK(img->h > 0 && img->h <= IMAGE_MAX_SIZE);
+    if (orig) {
+        CHECK(img->w == orig->w && img->h == orig->h);
+        CHECK(img->depth == orig->depth);
+    }
+    int i[4];
+    float f[4];
+    image_get_pixel(img, 0, 0, i, f);
+    image_get_pixel(img, img->w - 1, img->h - 1, i, f);
+    image_free(img);
+}
+
+static void test_damaged(const char *dir, const char *name)
+{
+    static const char *const inverted[] = {
+        "exr_zip.exr", "hdr_rgbe.hdr", "tga_rgba_rle.tga",
+    };
+    char path[1024], err[256] = "";
+    size_t size;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    enum image_format format = image_format(name);
+    char *data = test_read_file(path, &size);
+    struct image *img = test_load(path, err, sizeof(err));
+    if (!CHECK(data && size && img)) {
+        fprintf(stderr, "%s: %s\n", path, err);
+        goto done;
+    }
+
+    // Each one gets memory of its exact size, so that the address sanitizer
+    // sees reading past the end.
+    for (size_t len = 0; len < size; len++) {
+        char *copy = malloc(len);
+        if (!CHECK(copy))
+            goto done;
+        memcpy(copy, data, len);
+        printf("cut off after %zu:", len);
+        // "+X 11" without its last digit is a valid size.
+        bool same = strcmp(name, "hdr_rgbe.hdr") || len != 45;
+        check_damaged(format, copy, len, same ? img : NULL);
+        free(copy);
+    }
+
+    bool invert = false;
+    for (size_t n = 0; n < COUNT(inverted); n++)
+        invert |= !strcmp(name, inverted[n]);
+    for (size_t n = 0; invert && n < size; n++) {
+        char *copy = malloc(size);
+        if (!CHECK(copy))
+            goto done;
+        memcpy(copy, data, size);
+        copy[n] = ~copy[n];
+        printf("inverted byte %zu:", n);
+        check_damaged(format, copy, size, NULL);
+        free(copy);
+    }
+
+done:
+    image_free(img);
+    free(data);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2 || argc > 3) {
+        fprintf(stderr, "usage: test_core SAMPLES [NAME]\n");
+        return 1;
+    }
+    if (argc == 3) {
+        test_damaged(argv[1], argv[2]);
+    } else {
+        test_format();
+        test_pixels();
+        test_orient();
+        test_check_size();
+        test_luminance_chroma(argv[1]);
+    }
+    if (failed) {
+        fprintf(stderr, "%d checks failed\n", failed);
+        return 1;
+    }
+    printf("passed\n");
+    return 0;
+}

@@ -66,8 +66,13 @@ jobs:
       - name: Test
         working-directory: ${{ runner.temp }}
         run: '"$GITHUB_WORKSPACE/siv checkout/tests/run.sh"'
+      - name: Test the app
+        working-directory: ${{ runner.temp }}
+        run: '"$GITHUB_WORKSPACE/siv checkout/mac/tests/run.sh"'
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-results-mac
-          path: siv checkout/build/mac/tests/*.txt
+          path: |
+            siv checkout/build/mac/tests/*.txt
+            siv checkout/build/mac/app-tests/*.txt

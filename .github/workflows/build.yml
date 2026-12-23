@@ -26,6 +26,10 @@ jobs:
         shell: cmd
         working-directory: ${{ runner.temp }}
         run: call "%GITHUB_WORKSPACE%\siv checkout\win\build.bat"
+      # Nothing in the results may depend on it. The runner is on UTC.
+      - name: Set another time zone
+        shell: cmd
+        run: tzutil /s "FLE Standard Time"
       - name: Test
         shell: cmd
         working-directory: ${{ runner.temp }}

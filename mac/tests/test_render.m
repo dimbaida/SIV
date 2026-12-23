@@ -311,7 +311,7 @@ static void test_depths(void)
     }
 }
 
-// The loader calls it from a plain thread, while the main thread draws.
+// From a plain thread, like in the loader. The main thread waits for it here.
 static void test_upload(void)
 {
     static const struct {
@@ -326,8 +326,23 @@ static void test_upload(void)
                                         cases[n].depth);
         if (!img)
             abort();
-        memset(img->pixels, 0, (size_t)img->w * img->h *
-                               image_pixel_size(img));
+        // White, because black is also what is drawn without an image.
+        for (size_t v = (size_t)img->w * img->h * 4; v-- > 0;) {
+            switch (img->depth) {
+            case DEPTH_U8:
+                ((uint8_t *)img->pixels)[v] = 255;
+                break;
+            case DEPTH_U16:
+                ((uint16_t *)img->pixels)[v] = 65535;
+                break;
+            case DEPTH_F16:
+                ((uint16_t *)img->pixels)[v] = 0x3c00;
+                break;
+            case DEPTH_F32:
+                ((float *)img->pixels)[v] = 1;
+                break;
+            }
+        }
         __block id<MTLTexture> tex;
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [NSThread detachNewThreadWithBlock:^{
@@ -342,7 +357,9 @@ static void test_upload(void)
             for (double zoom = 0.01; zoom < 200; zoom *= 10) {
                 struct picture pic = draw((struct frame){true, 0, 0, zoom, 0},
                                           @"", 64, 48);
-                CHECK(is_gray(at(pic, 0, 0), 0, 0));
+                // A smaller image doesn't reach the middle of the pixel.
+                bool visible = MIN(img->w, img->h) * zoom > 0.5;
+                CHECK(is_gray(at(pic, 0, 0), visible ? 255 : 0, 0));
                 free(pic.pixels);
             }
         }

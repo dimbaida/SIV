@@ -1,0 +1,6 @@
+# cmd.exe needs CRLF in batch files, even when cloned on a Mac.
+*.bat text eol=crlf
+*.ico binary
+
+# Keep third-party code exactly as it was released.
+third_party/** -text

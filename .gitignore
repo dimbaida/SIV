@@ -1,0 +1,7 @@
+# Build output
+/build/
+/SIV.exe
+
+.DS_Store
+Thumbs.db
+.vs/

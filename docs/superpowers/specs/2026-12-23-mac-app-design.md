@@ -1,6 +1,7 @@
 # SIV for Mac
 
-Status: approved on 2026-12-23. Step 1 is done, steps 2 and 3 are not started.
+Status: approved on 2026-12-23. Step 1 is done. Step 2 is done except for the
+owner's trial of the app. Step 3 is not started.
 
 ## Intent
 
@@ -53,17 +54,22 @@ On an M1 Max with macOS 26, 2026-12-23:
       decode.c/.h         EXR, HDR and TGA from memory
       histogram.c/.h      counting one band, merging
       view.c/.h           zoom steps, fitting, position
-      info.c/.h           file information that needs no system decoder
+      info.c/.h           file information that needs no system decoder.
+                          Needs another name: win/src/info.c exists, and no
+                          two C files may share one
     tests/                one C program for core/, run on both systems
     mac/
       build.sh            creates siv.app in the repository root
+      tools.sh            compiler flags and tinyexr, for all Mac scripts
       Info.plist
       src/
         main.m            app, menu, window, input
         render.m/.h       Metal
         shader.metal
         text.m/.h         Core Text into a texture
+        image_load.m      reads a file and chooses the decoder
         decode_imageio.m  PNG, JPG, TIFF, GIF, BMP
+        tiff_info.c/.h    what ImageIO doesn't tell about a TIFF
         loader.m          background loading of the next and previous image
         playlist.m        images of the folder, in Finder's order
       tests/              exact pixel tests for decode_imageio.m
@@ -85,12 +91,20 @@ Same as Windows unless listed here.
 
 ## Decoding
 
-- The bytes from ImageIO are only rearranged to RGBA: gray is repeated, missing
-  alpha is filled with 1, and byte order is fixed. No color profile is applied.
+- The bytes from ImageIO are rearranged to RGBA: gray is repeated, missing alpha
+  is filled with 1, and byte order is fixed. No color profile is applied.
+- Some values are calculated from the stored ones: palettes are looked up, gray
+  is inverted if 0 is white, and less than 8 bits are scaled to 0-255.
+- If all pixels of an 8-bit PNG are transparent, ImageIO loses their colors.
+  Then stb_image decodes it.
+- What ImageIO is known to read wrongly is an error, and so is any other format
+  that it would open.
 - TIFF files with premultiplied alpha show the values as stored.
 - CMYK and Lab can't be shown as stored, because SIV shows RGB. They are
   converted, and the label says "converted to RGB".
 - Images are turned upright according to their orientation tag, like on Windows.
+- A cut-off or damaged PNG is an error. Other such files that ImageIO decodes
+  can show wrong pixels, because it doesn't report them.
 - JPG values can differ from Windows by a small rounding step, because each
   system has its own decoder. There is no single right answer for JPG.
 

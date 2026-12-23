@@ -390,9 +390,6 @@ static void paint(void)
     update_panels();
     struct frame f = {
         .show_image = s.shown,
-        // Whole pixels, so that 100% is exact.
-        .x = (int)floor(s.view.x + 0.5),
-        .y = (int)floor(s.view.y + 0.5),
         .zoom = s.view.zoom,
         .channel = s.channel,
         .label = label,
@@ -404,6 +401,7 @@ static void paint(void)
         .cy = s.mouse.y,
         .values = values,
     };
+    view_origin(&s.view, &f.x, &f.y);
     format_label(label, ARRAYSIZE(label));
     if (f.histogram)
         format_histogram(hist, ARRAYSIZE(hist));

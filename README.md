@@ -1,10 +1,12 @@
 # SIV
 
 SIV (Simple Image Viewer) is a small, fast image viewer for looking at channels
-and exact pixel values. There is only a Windows version so far; a Mac version
-is planned.
+and exact pixel values. There is a Windows version, and a Mac version for
+macOS 14 or newer on Apple Silicon. The Mac version has no magnifier, histogram
+or file information yet, and was only tested on macOS 26.
 
-    siv.exe [image]
+    siv.exe [image]                        Windows
+    siv.app/Contents/MacOS/siv [image]     Mac
 
 Opens PNG, JPG, BMP, GIF, TIFF, TGA, HDR and EXR.
 
@@ -24,6 +26,17 @@ Opens PNG, JPG, BMP, GIF, TIFF, TGA, HDR and EXR.
 | `PageUp`, `PageDown` | Previous, next image in the folder |
 | `Ctrl+O`, drag and drop | Open an image |
 | `Q` | Quit |
+
+On the Mac:
+
+- `I`, `H` and `O` do nothing yet.
+- `Cmd+O` opens an image instead of `Ctrl+O`. You can also drop it on the window
+  or the icon, or use "Open With" in Finder.
+- `Cmd+Q` and closing the window quit too.
+- The left and right arrow keys also go to the previous and next image.
+- On a trackpad, two fingers pan. Pinch, or scroll with `Cmd`, to zoom. A mouse
+  wheel zooms and middle mouse drag pans, like on Windows.
+- Letter keys go by their position, so they work with any keyboard layout.
 
 ## Pixel values
 
@@ -46,31 +59,64 @@ white areas don't hide the rest.
   compression and no deep images.
 - GIF and multi-page TIFF: only the first frame.
 
+On the Mac:
+
+- CMYK and Lab images are converted to RGB, and the label says so. With alpha
+  they are refused.
+- Some rare TIFFs are refused with an error, because macOS doesn't give their
+  exact values: for example alpha in a separate plane, signed integers and 10
+  bits per channel.
+- TIFFs with more than one channel besides the colors are refused too. Only
+  8-bit RGB with alpha first opens, without the other channels, and the label
+  says so.
+- An 8-bit RGB TIFF with straight alpha that is 0 in every pixel shows alpha as
+  255.
+- Fully transparent pixels of a GIF are shown as 0, not in their stored color.
+- BMP with 5 bits for each channel: values are up to 7 too low, for example
+  white is 248. With 5, 6 and 5 bits they are right. BMPs with unusual color
+  masks, such as 10 bits per channel, are refused.
+- A cut-off or damaged PNG is an error, except if a program saved too few pixels
+  with a right checksum. A cut-off or damaged JPG, TIFF, GIF or BMP can show
+  wrong pixels.
+
 ## Building
 
-Run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools for Windows"
-component. It creates `siv.exe` in the repository root.
+- Windows: run `win\build.bat`. Needs Visual Studio with the "C++ Clang tools
+  for Windows" component. It creates `siv.exe` in the repository root.
+- Mac: run `mac/build.sh`. Needs the Xcode command line tools. It creates
+  `siv.app` in the repository root.
 
 GitHub also builds and tests every pull request and every push to `main`. To
-download `siv.exe`, open a run on `main` and look under "Artifacts". Builds of
-pull requests can contain unreviewed code. Downloads are deleted after 90 days.
+download `siv.exe` or `siv.app` (in `siv-mac`), open a run on `main` and look
+under "Artifacts". `siv-mac` is a zip inside of a zip, so unpack it twice.
+Builds of pull requests can contain unreviewed code. Downloads are deleted after
+90 days.
 
 Uses [stb_image](https://github.com/nothings/stb) and
 [tinyexr](https://github.com/syoyo/tinyexr), see `third_party`.
+
+## Opening it on a Mac
+
+A downloaded `siv.app` isn't notarized, so macOS blocks it at first. Open it
+once, then go to System Settings > Privacy & Security and click "Open Anyway".
+
+macOS may ask to let SIV access folders such as Desktop or Documents, because it
+lists the other images in the folder. If you refuse, the image you chose still
+opens, but not the next one.
 
 ## Development
 
 - `core/`: code for both apps: pixel access, EXR/HDR/TGA decoding, histogram
   counting and zoom.
 - `win/`: the Windows app.
-- `mac/`: the Mac app, not started yet.
+- `mac/`: the Mac app, with its own tests in `mac/tests`.
 - `tests/`: tests with sample images. The expected results are in
   `tests/golden`.
-- `third_party/`: libraries by other people, used by `core/` and the Windows app
-  now, and by the Mac app later.
+- `third_party/`: libraries by other people, used by `core/` and both apps.
 
-`tests/run.sh` tests `core/` on a Mac. On Windows, run `win\build.bat` and then
-`tests\run.bat`, which tests `core/` and parts of the Windows app.
+On a Mac, `tests/run.sh` tests `core/` and `mac/tests/run.sh` tests the Mac app.
+On Windows, run `win\build.bat` and then `tests\run.bat`, which tests `core/`
+and parts of the Windows app.
 
 The rules for `core/`:
 

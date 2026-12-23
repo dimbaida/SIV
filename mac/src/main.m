@@ -1,0 +1,725 @@
+#import <Carbon/Carbon.h> // only for the key codes
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+
+#include <math.h>
+#include <stdbool.h>
+#include <unistd.h>
+
+#include "image.h"
+#include "loader.h"
+#include "playlist.h"
+#include "render.h"
+#include "view.h"
+
+// Same structure as win/src/main.c. All positions are in physical pixels from
+// the top left corner of the window.
+static struct {
+    NSWindow *window;
+    NSView *view;
+    CAMetalLayer *layer;
+    id<MTLCommandQueue> queue;
+    SivRender *render; // nil until everything is set up
+    SivLoader *loader;
+    SivPlaylist *list;
+    int direction; // of the last page key, to preload that way first
+
+    // The image on screen. Differs from the current playlist entry while that
+    // is still loading.
+    NSString *shown_path;
+    SivLoaded *shown;
+    NSString *error; // why the current entry can't be shown
+    bool loading;
+
+    struct view pos;
+    int win_w, win_h;
+    int channel; // 0: RGB, 1-4: only R, G, B or A
+
+    bool panning;
+    bool zooming; // Cmd was held during the current scroll gesture
+    NSPoint mouse;
+} s;
+
+// Filled on another thread, so wait for ready first.
+static struct {
+    dispatch_group_t ready;
+    id<MTLDevice> device;
+    SivRender *render;
+    NSString *err;
+} setup;
+
+// Any number of these leads to one paint().
+static void redraw(void)
+{
+    s.view.needsDisplay = YES;
+}
+
+static void fit_image(enum fit fit)
+{
+    s.pos.fit = fit; // also for the next image
+    if (!s.shown)
+        return;
+    view_fit(&s.pos, fit, MAX(s.win_w, 1), MAX(s.win_h, 1), s.shown.img->w,
+             s.shown.img->h);
+    redraw();
+}
+
+// The image stays in place at window position x/y.
+static void set_zoom(double zoom, double x, double y)
+{
+    if (!s.shown)
+        return;
+    view_set_zoom(&s.pos, fmin(fmax(zoom, ZOOM_MIN), ZOOM_MAX), x, y);
+    redraw();
+}
+
+static void zoom_image(int steps, double x, double y)
+{
+    if (!s.shown || !steps)
+        return;
+    view_step(&s.pos, steps, x, y);
+    redraw();
+}
+
+static void zoom_center(int steps)
+{
+    zoom_image(steps, s.win_w / 2.0, s.win_h / 2.0);
+}
+
+static void pan(double x, double y)
+{
+    if (!s.shown || (!x && !y))
+        return;
+    s.pos.x += x;
+    s.pos.y += y;
+    s.pos.fit = FIT_NONE;
+    redraw();
+}
+
+static void update_wanted(void)
+{
+    int dir = s.direction < 0 ? -1 : 1;
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSNumber *offset in @[@0, @(dir), @(-dir)]) {
+        NSString *path = [s.list peek:offset.intValue];
+        if (path)
+            [paths addObject:path];
+    }
+    if (s.shown_path)
+        [paths addObject:s.shown_path];
+    [s.loader want:paths];
+}
+
+static void set_shown(NSString *path, SivLoaded *res, id<MTLTexture> tex)
+{
+    s.shown_path = res ? path : nil;
+    s.shown = res;
+    [s.render setImage:tex linear:res && image_is_float(res.img)];
+}
+
+// Show the current playlist entry if it's ready, otherwise wait for the loader.
+static void update_shown(void)
+{
+    NSString *path = [s.list peek:0];
+    if (!path || !s.render)
+        return;
+
+    // Nothing may be held for longer, see loader.h.
+    @autoreleasepool {
+        SivLoaded *res = [s.loader get:path];
+        s.loading = !res;
+        s.error = nil;
+        if (res && s.shown != res) {
+            const struct image *img = res.img;
+            id<MTLTexture> tex = res.texture;
+            s.error = res.err;
+            if (img && !tex) {
+                // Make room for it first.
+                set_shown(nil, nil, nil);
+                tex = [s.render upload:img];
+            }
+            if (img && !tex) {
+                s.error = @"not enough memory";
+                img = NULL;
+            }
+
+            // Keep the position, to compare images of the same size.
+            static int last_w, last_h;
+            set_shown(path, img ? res : nil, tex);
+            if (img && (s.pos.fit || img->w != last_w || img->h != last_h))
+                fit_image(s.pos.fit == FIT_WINDOW ? FIT_WINDOW : FIT_SHRINK);
+            if (img) {
+                last_w = img->w;
+                last_h = img->h;
+            }
+            s.window.title = [path.lastPathComponent
+                stringByAppendingString:@" - SIV"];
+        }
+    }
+    redraw();
+}
+
+static void open_path(NSString *path) // absolute
+{
+    if (!path.length)
+        return;
+    // Forget everything, because files could have changed on disk.
+    set_shown(nil, nil, nil);
+    [s.loader want:@[]];
+    // Listing the folder can take longer than loading.
+    [s.loader want:@[path]];
+
+    [s.list open:path];
+    s.direction = 1;
+    update_wanted();
+    update_shown();
+}
+
+static void go(int offset, bool repeated)
+{
+    // While the key is held, wait for each image instead of skipping it.
+    if (![s.list peek:offset] || (repeated && s.loading))
+        return;
+    s.list.pos += offset;
+    s.direction = offset;
+    update_wanted();
+    update_shown();
+}
+
+static void set_channel(int channel)
+{
+    s.channel = channel;
+    redraw();
+}
+
+// By position on the keyboard, whatever the layout.
+static void on_key(int key, bool repeated)
+{
+    switch (key) {
+    // The key left of 1. Which one it is depends on the keyboard.
+    case kVK_ANSI_Grave: case kVK_ISO_Section:
+        set_channel(0);
+        break;
+    case kVK_ANSI_1: case kVK_ANSI_Keypad1:
+        set_channel(1);
+        break;
+    case kVK_ANSI_2: case kVK_ANSI_Keypad2:
+        set_channel(2);
+        break;
+    case kVK_ANSI_3: case kVK_ANSI_Keypad3:
+        set_channel(3);
+        break;
+    case kVK_ANSI_4: case kVK_ANSI_Keypad4:
+        set_channel(4);
+        break;
+    case kVK_ANSI_F:
+        fit_image(FIT_WINDOW);
+        break;
+    case kVK_ANSI_0: case kVK_ANSI_Keypad0:
+        set_zoom(1, s.win_w / 2.0, s.win_h / 2.0);
+        break;
+    case kVK_ANSI_Equal: case kVK_ANSI_KeypadPlus:
+        zoom_center(1);
+        break;
+    case kVK_ANSI_Minus: case kVK_ANSI_KeypadMinus:
+        zoom_center(-1);
+        break;
+    case kVK_ANSI_Q:
+        [NSApp terminate:nil];
+        break;
+    case kVK_PageUp: case kVK_LeftArrow:
+        go(-1, repeated);
+        break;
+    case kVK_PageDown: case kVK_RightArrow:
+        go(1, repeated);
+        break;
+    }
+}
+
+static NSPoint mouse_pos(NSEvent *event)
+{
+    NSPoint p = [s.view convertPoint:event.locationInWindow fromView:nil];
+    double scale = s.layer.contentsScale;
+    return NSMakePoint(p.x * scale, p.y * scale);
+}
+
+static void on_scroll(NSEvent *event)
+{
+    NSPoint p = mouse_pos(event);
+    double y = event.scrollingDeltaY;
+    if (!event.hasPreciseScrollingDeltas) {
+        // Turning the wheel away zooms in, also with natural scrolling.
+        if (event.directionInvertedFromDevice)
+            y = -y;
+        zoom_image((y > 0) - (y < 0), p.x, p.y);
+        return;
+    }
+
+    // Once zooming, a gesture never pans, also if Cmd is released before the
+    // fingers. Otherwise the image would slide away.
+    bool cmd = event.modifierFlags & NSEventModifierFlagCommand;
+    bool momentum = event.momentumPhase != NSEventPhaseNone;
+    if (cmd) {
+        s.zooming = true;
+    } else if (event.phase & (NSEventPhaseBegan | NSEventPhaseMayBegin) ||
+               (event.phase == NSEventPhaseNone && !momentum)) {
+        s.zooming = false;
+    }
+    if (!s.zooming) {
+        double scale = s.layer.contentsScale;
+        pan(event.scrollingDeltaX * scale, y * scale);
+    } else if (cmd && y && !momentum) {
+        set_zoom(s.pos.zoom * exp2(y / 100), p.x, p.y);
+    }
+}
+
+static NSString *format_label(void)
+{
+    static NSString *const channels[] = {
+        @"RGB", @"Red", @"Green", @"Blue", @"Alpha",
+    };
+    static NSString *const depths[] = {
+        [DEPTH_U8] = @"8-bit", [DEPTH_U16] = @"16-bit",
+        [DEPTH_F16] = @"16-bit float", [DEPTH_F32] = @"32-bit float",
+    };
+
+    NSString *path = [s.list peek:0];
+    if (!path)
+        return @"Drop an image here\nor press Cmd+O";
+
+    NSString *name = path.lastPathComponent;
+    int pos = s.list.pos + 1, count = s.list.count;
+    if (s.error || s.loading) {
+        return [NSString stringWithFormat:@"%@\n%@\n%d/%d", name,
+                         s.error ?: @"loading...", pos, count];
+    }
+    if (!s.shown)
+        return @"";
+    const struct image *img = s.shown.img;
+    return [NSString stringWithFormat:@"%@\n%dx%d %@%@%@\n%@\n%.*f%%\n%d/%d",
+                     name, img->w, img->h, depths[img->depth],
+                     s.shown.note ? @", " : @"", s.shown.note ?: @"",
+                     channels[s.channel], s.pos.zoom < 1 ? 1 : 0,
+                     s.pos.zoom * 100, pos, count];
+}
+
+static void paint(void)
+{
+    if (!s.render || !s.win_w || !s.win_h)
+        return;
+    // This also works while the window is covered or minimized.
+    id<CAMetalDrawable> drawable = [s.layer nextDrawable];
+    if (!drawable) {
+        // After waiting for one in vain, so not again at once.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{ redraw(); });
+        return;
+    }
+
+    struct frame f = {
+        .show_image = s.shown,
+        .zoom = s.pos.zoom,
+        .channel = s.channel,
+    };
+    view_origin(&s.pos, &f.x, &f.y);
+    id<MTLCommandBuffer> commands = [s.queue commandBuffer];
+    [s.render draw:&f label:format_label() to:drawable.texture in:commands];
+    [commands commit];
+    // Presented together with the new size of the window, so that the image
+    // doesn't shake while resizing. See presentsWithTransaction.
+    [commands waitUntilScheduled];
+    [drawable present];
+}
+
+// For a new size of the window, or a screen with another scale.
+static void resize(void)
+{
+    NSSize size = [s.view convertSizeToBacking:s.view.bounds.size];
+    int w = (int)round(size.width), h = (int)round(size.height);
+    double scale = s.window.backingScaleFactor;
+    s.layer.contentsScale = scale;
+    s.layer.drawableSize = CGSizeMake(MAX(w, 1), MAX(h, 1));
+    [s.render setScale:scale];
+    // Keeps the middle of the window in place, so it's right for both. The
+    // first time, there is no old size, but the image still has to fit.
+    view_resize(&s.pos, s.win_w, s.win_h, w, h, s.shown ? s.shown.img->w : 0,
+                s.shown ? s.shown.img->h : 0);
+    s.win_w = w;
+    s.win_h = h;
+    redraw();
+}
+
+@interface SivView : NSView
+@end
+
+@implementation SivView
+
+- (instancetype)initWithFrame:(NSRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.wantsLayer = YES;
+        self.layerContentsRedrawPolicy =
+            NSViewLayerContentsRedrawDuringViewResize;
+        // Never stretched, even if a frame comes late.
+        self.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
+        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    }
+    return self;
+}
+
+- (CALayer *)makeBackingLayer
+{
+    CAMetalLayer *layer = [CAMetalLayer layer];
+    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    layer.colorspace = space;
+    CGColorSpaceRelease(space);
+    layer.opaque = YES;
+    layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    layer.presentsWithTransaction = YES;
+    return layer;
+}
+
+- (BOOL)isFlipped
+{
+    return YES;
+}
+
+- (BOOL)acceptsFirstResponder
+{
+    return YES;
+}
+
+// CAMetalLayer never leads to updateLayer.
+- (void)displayLayer:(CALayer *)layer
+{
+    (void)layer;
+    paint();
+}
+
+- (void)setFrameSize:(NSSize)size
+{
+    [super setFrameSize:size];
+    if (self.window)
+        resize();
+}
+
+- (void)viewDidChangeBackingProperties
+{
+    [super viewDidChangeBackingProperties];
+    if (self.window)
+        resize();
+}
+
+- (void)keyDown:(NSEvent *)event
+{
+    // Not passed on, because that beeps.
+    if (!(event.modifierFlags & (NSEventModifierFlagCommand |
+                                 NSEventModifierFlagControl |
+                                 NSEventModifierFlagOption)))
+        on_key(event.keyCode, event.isARepeat);
+}
+
+- (void)scrollWheel:(NSEvent *)event
+{
+    on_scroll(event);
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event
+{
+    NSPoint p = mouse_pos(event);
+    if (event.magnification)
+        set_zoom(s.pos.zoom * (1 + event.magnification), p.x, p.y);
+}
+
+- (void)otherMouseDown:(NSEvent *)event
+{
+    if (event.buttonNumber != 2)
+        return;
+    s.panning = true;
+    s.mouse = mouse_pos(event);
+}
+
+// Also comes when the cursor is outside of the window.
+- (void)otherMouseDragged:(NSEvent *)event
+{
+    if (event.buttonNumber != 2 || !s.panning)
+        return;
+    NSPoint p = mouse_pos(event);
+    pan(p.x - s.mouse.x, p.y - s.mouse.y);
+    s.mouse = p;
+}
+
+- (void)otherMouseUp:(NSEvent *)event
+{
+    if (event.buttonNumber == 2)
+        s.panning = false;
+}
+
+static NSURL *dropped_file(id<NSDraggingInfo> info)
+{
+    return [info.draggingPasteboard
+        readObjectsForClasses:@[NSURL.class]
+                      options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]
+        .firstObject;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info
+{
+    if (!dropped_file(info))
+        return NSDragOperationNone;
+    // Never to move it, because then the source could delete the file.
+    NSDragOperation offered = info.draggingSourceOperationMask;
+    return offered & NSDragOperationCopy ? NSDragOperationCopy :
+           offered & NSDragOperationGeneric ? NSDragOperationGeneric :
+           offered & NSDragOperationLink ? NSDragOperationLink :
+                                           NSDragOperationNone;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info
+{
+    NSURL *url = dropped_file(info);
+    if (!url)
+        return NO;
+    open_path(url.path);
+    [NSApp activate];
+    return YES;
+}
+
+@end
+
+@interface SivApp : NSObject <NSApplicationDelegate, NSWindowDelegate,
+                              NSOpenSavePanelDelegate>
+@end
+
+@implementation SivApp
+
+static NSMenu *add_menu(NSString *title)
+{
+    NSMenuItem *item = [[NSMenuItem alloc] init];
+    item.submenu = [[NSMenu alloc] initWithTitle:title];
+    [NSApp.mainMenu addItem:item];
+    return item.submenu;
+}
+
+static void create_menu(void)
+{
+    NSApp.mainMenu = [[NSMenu alloc] init];
+    NSMenu *menu = add_menu(@"SIV");
+    [menu addItemWithTitle:@"About SIV"
+                    action:@selector(orderFrontStandardAboutPanel:)
+             keyEquivalent:@""];
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"Hide SIV"
+                    action:@selector(hide:)
+             keyEquivalent:@"h"];
+    [menu addItemWithTitle:@"Quit SIV"
+                    action:@selector(terminate:)
+             keyEquivalent:@"q"];
+
+    menu = add_menu(@"File");
+    [menu addItemWithTitle:@"Open..."
+                    action:@selector(openDialog:)
+             keyEquivalent:@"o"];
+    [menu addItemWithTitle:@"Close"
+                    action:@selector(performClose:)
+             keyEquivalent:@"w"];
+
+    menu = add_menu(@"Window");
+    [menu addItemWithTitle:@"Minimize"
+                    action:@selector(performMiniaturize:)
+             keyEquivalent:@"m"];
+    [menu addItemWithTitle:@"Zoom"
+                    action:@selector(performZoom:)
+             keyEquivalent:@""];
+    [menu addItemWithTitle:@"Enter Full Screen"
+                    action:@selector(toggleFullScreen:)
+             keyEquivalent:@"f"]
+        .keyEquivalentModifierMask =
+        NSEventModifierFlagCommand | NSEventModifierFlagControl;
+}
+
+- (void)applicationWillFinishLaunching:(NSNotification *)notification
+{
+    (void)notification;
+    create_menu();
+    NSWindow.allowsAutomaticWindowTabbing = NO;
+
+    NSRect rect = NSMakeRect(0, 0, 1280, 800);
+    s.window = [[NSWindow alloc]
+        initWithContentRect:rect
+                  styleMask:NSWindowStyleMaskTitled |
+                            NSWindowStyleMaskClosable |
+                            NSWindowStyleMaskMiniaturizable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    s.window.releasedWhenClosed = NO; // ARC does that
+    s.window.restorable = NO;
+    s.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    s.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    s.window.title = @"SIV";
+    s.window.delegate = self;
+    s.view = [[SivView alloc] initWithFrame:rect];
+    s.layer = (CAMetalLayer *)s.view.layer;
+    s.window.contentView = s.view;
+    [s.window makeFirstResponder:s.view];
+    [s.window center];
+}
+
+// Comes before applicationDidFinishLaunching: if the app was started for it.
+- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls
+{
+    (void)app;
+    for (NSURL *url in urls) {
+        // Can also be a web address.
+        if (!url.isFileURL)
+            continue;
+        open_path(url.path);
+        if (s.render)
+            [s.window makeKeyAndOrderFront:nil]; // could be minimized
+        return;
+    }
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification
+{
+    (void)notification;
+    dispatch_group_wait(setup.ready, DISPATCH_TIME_FOREVER);
+    s.queue = [setup.device newCommandQueue];
+    if (!setup.render || !s.queue) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleCritical;
+        alert.messageText = @"SIV can't draw with Metal.";
+        alert.informativeText = setup.err ?: @"Metal is out of memory.";
+        [alert runModal];
+        exit(1);
+    }
+    s.layer.device = setup.device;
+    s.render = setup.render;
+    resize();
+    update_shown();
+    [s.window makeKeyAndOrderFront:nil];
+    [NSApp activate];
+}
+
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)app
+{
+    (void)app;
+    return YES; // nothing is restored, but macOS complains without this
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification
+{
+    (void)notification;
+    _exit(0); // without waiting for the loader
+}
+
+- (void)windowWillClose:(NSNotification *)notification
+{
+    (void)notification;
+    [NSApp terminate:nil];
+}
+
+- (void)openDialog:(id)sender
+{
+    (void)sender;
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.delegate = self;
+    NSString *dir = [s.list peek:0].stringByDeletingLastPathComponent;
+    if (dir)
+        panel.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
+    if ([panel runModal] == NSModalResponseOK)
+        open_path(panel.URL.path);
+}
+
+// Folders have to stay enabled, or they couldn't be opened.
+- (BOOL)panel:(id)sender shouldEnableURL:(NSURL *)url
+{
+    (void)sender;
+    NSURL *file = [NSURL
+        URLByResolvingAliasFileAtURL:url
+                             options:NSURLBookmarkResolutionWithoutUI |
+                                     NSURLBookmarkResolutionWithoutMounting
+                               error:nil] ?: url;
+    NSDictionary *values = [file resourceValuesForKeys:@[
+        NSURLIsDirectoryKey, NSURLIsPackageKey,
+    ] error:nil];
+    if ([values[NSURLIsDirectoryKey] boolValue])
+        return ![values[NSURLIsPackageKey] boolValue];
+    return image_format(file.fileSystemRepresentation) != FORMAT_NONE;
+}
+
+@end
+
+// Can be called from any thread.
+static void create_render(void)
+{
+    setup.device = MTLCreateSystemDefaultDevice();
+    if (!setup.device) {
+        setup.err = @"Metal is not available.";
+        return;
+    }
+    NSString *path = [NSBundle.mainBundle.resourcePath
+        stringByAppendingPathComponent:@"shader.metal"];
+    NSError *error;
+    NSString *source = [NSString stringWithContentsOfFile:path
+                                                 encoding:NSUTF8StringEncoding
+                                                    error:&error];
+    if (!source) {
+        setup.err = error.localizedDescription;
+        return;
+    }
+    NSString *err;
+    setup.render = [[SivRender alloc] initWithDevice:setup.device
+                                              source:source
+                                               error:&err];
+    setup.err = err;
+}
+
+int main(int argc, char **argv)
+{
+    @autoreleasepool {
+        s.pos = (struct view){.zoom = 1, .fit = FIT_SHRINK};
+        s.list = [[SivPlaylist alloc] init];
+
+        // Compile the shader and decode while the window is being set up.
+        setup.ready = dispatch_group_create();
+        dispatch_group_async(
+            setup.ready,
+            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+            ^{ create_render(); });
+        s.loader = [[SivLoader alloc]
+            initWithUpload:^id(const struct image *img) {
+                dispatch_group_wait(setup.ready, DISPATCH_TIME_FOREVER);
+                return [setup.render upload:img];
+            }
+            done:^{
+                if (s.loading) {
+                    update_shown();
+                    update_wanted(); // drops the previous image
+                }
+            }];
+
+        // The system adds some that start with "-".
+        int n = 1;
+        while (n < argc && argv[n][0] == '-')
+            n++;
+        if (n < argc && argv[n][0]) {
+            open_path([NSURL fileURLWithFileSystemRepresentation:argv[n]
+                                                     isDirectory:NO
+                                                   relativeToURL:nil].path);
+        }
+
+        // Before it asks whether to reopen windows after a crash.
+        [NSUserDefaults.standardUserDefaults
+            registerDefaults:@{@"ApplePersistenceIgnoreState": @YES}];
+        static SivApp *app; // because the delegate is a weak reference
+        app = [[SivApp alloc] init];
+        NSApplication.sharedApplication.delegate = app;
+        [NSApp run];
+    }
+    return 0;
+}

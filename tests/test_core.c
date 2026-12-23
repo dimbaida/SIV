@@ -569,6 +569,17 @@ static void test_view_resize(void)
     }
 }
 
+static void test_view_origin(void)
+{
+    int x, y;
+    struct view v = {1, 10.5, -0.5, FIT_NONE};
+    view_origin(&v, &x, &y);
+    CHECK(x == 11 && y == 0);
+    v = (struct view){1, 10.49, -0.51, FIT_NONE};
+    view_origin(&v, &x, &y);
+    CHECK(x == 10 && y == -1);
+}
+
 static void check_view_pixel(struct view v, int x, int y, int want_x,
                              int want_y)
 {
@@ -618,6 +629,7 @@ int main(int argc, char **argv)
         test_view_fit();
         test_view_zoom();
         test_view_resize();
+        test_view_origin();
         test_view_pixel();
     }
     if (failed) {

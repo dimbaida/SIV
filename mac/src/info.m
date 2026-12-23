@@ -16,7 +16,7 @@
 #include "profile.h"
 #include "tiff_info.h"
 
-static bool read_file(void *user, uint64_t pos, void *dst, size_t len)
+static bool read_source(void *user, uint64_t pos, void *dst, size_t len)
 {
     ssize_t got = pread(*(int *)user, dst, len, (off_t)pos);
     return got >= 0 && (size_t)got == len;
@@ -135,7 +135,8 @@ static void read_props(NSDictionary *props, struct system_info *info)
 // than 2 GB. nil if it is empty.
 static NSData *map_file(int f, size_t size)
 {
-    // If the file becomes shorter meanwhile, the rest is 0 instead of a crash.
+    // If the file becomes shorter meanwhile, or its volume disappears, what is
+    // missing is 0 instead of a crash.
     void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_RESILIENT_MEDIA,
                       f, 0);
     if (data == MAP_FAILED)
@@ -201,7 +202,7 @@ NSString *info_read(NSString *path)
         if (f < 0) {
             describe_error(err, text, sizeof(text));
         } else {
-            struct source src = {&f, (uint64_t)st.st_size, read_file};
+            struct source src = {&f, (uint64_t)st.st_size, read_source};
             struct date modified = modified_date(&st);
             enum image_format format = image_format(name);
             if (format == FORMAT_NONE || format == FORMAT_SYSTEM) {

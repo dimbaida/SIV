@@ -850,7 +850,7 @@ static void test_info_unsure(const char *dir)
         {"gamma.png", "PNG", 0, 0, missing,
          "Gamma         2.2 (stored as 0.45455)"},
         // With gAMA, but without the pixels.
-        {"gamma.png", "PNG", 0, 49, missing,
+        {"gamma.png", "PNG", 0, 49, unknown,
          "Gamma         2.2 (stored as 0.45455)"},
         {"icc.jpg", "JPEG", 1, 0, "Color space   sRGB",
          "Gamma         sRGB curve (about 2.2)"},
@@ -889,6 +889,62 @@ static void test_info_unsure(const char *dir)
     CHECK(!strcmp(info_text, "Format        other\n"
                              "File size     0 bytes\n"
                              "Color space   unknown, shown as linear"));
+}
+
+static int count_lines(const char *start)
+{
+    int count = 0;
+    for (const char *p = info_text; p; p = strchr(p, '\n')) {
+        p += *p == '\n';
+        count += !strncmp(p, start, strlen(start));
+    }
+    return count;
+}
+
+// The line of a gAMA chunk has another name if there is a "Gamma" already.
+static void test_info_gamma(const char *dir)
+{
+    enum { HEADER = 33, GAMMA = 16 }; // the first chunk, and gAMA after it
+    char path[1024], both[2048];
+    size_t gamma_size, icc_size;
+    snprintf(path, sizeof(path), "%s/../info/gamma.png", dir);
+    char *gamma = test_read_file(path, &gamma_size);
+    snprintf(path, sizeof(path), "%s/../info/icc_v2.png", dir);
+    char *icc = test_read_file(path, &icc_size);
+    if (!CHECK(gamma && icc && icc_size + GAMMA <= sizeof(both)))
+        goto done;
+    memcpy(both, icc, HEADER);
+    memcpy(both + HEADER, gamma + HEADER, GAMMA);
+    memcpy(both + HEADER + GAMMA, icc + HEADER, icc_size - HEADER);
+
+    // With a profile, and with one that can't be read.
+    struct system_info info = {.format = "PNG", .icc = made_up};
+    describe(FORMAT_SYSTEM, &info, both, icc_size + GAMMA);
+    check_line("Gamma         7", __LINE__);
+    check_line("gAMA chunk    2.2 (stored as 0.45455)", __LINE__);
+    info = (struct system_info){.format = "PNG", .icc_unsure = true};
+    describe(FORMAT_SYSTEM, &info, both, icc_size + GAMMA);
+    check_line("Color space   unknown, shown as sRGB", __LINE__);
+    check_line("Gamma         2.2 (stored as 0.45455)", __LINE__);
+    CHECK(count_lines("Gamma ") == 1);
+
+    // The search ends before the pixels, and the system knows a profile.
+    info = (struct system_info){.format = "PNG", .icc = made_up};
+    describe(FORMAT_SYSTEM, &info, gamma, HEADER + GAMMA);
+    check_line("Gamma         7", __LINE__);
+    check_line("gAMA chunk    2.2 (stored as 0.45455)", __LINE__);
+    CHECK(count_lines("Gamma ") == 1);
+    // EXIF data in a PNG.
+    for (int space = 1; space <= 2; space++) {
+        info = (struct system_info){.format = "PNG", .exif_space = space};
+        describe(FORMAT_SYSTEM, &info, gamma, gamma_size);
+        check_line("gAMA chunk    2.2 (stored as 0.45455)", __LINE__);
+        CHECK(count_lines("Gamma ") == 1);
+    }
+
+done:
+    free(gamma);
+    free(icc);
 }
 
 static void test_info_sof(void)
@@ -1684,6 +1740,7 @@ int main(int argc, char **argv)
         test_info_fill(argv[1]);
         test_info_sof();
         test_info_unsure(argv[1]);
+        test_info_gamma(argv[1]);
         test_info_system(argv[1]);
         test_info_endless();
         test_icc();

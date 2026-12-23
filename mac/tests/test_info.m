@@ -165,6 +165,28 @@ static void test_parts(const char *dir)
     free(data);
 }
 
+// Bytes between the segments don't hide the profile. More of them than one read
+// returns, and than there can be reads.
+static void test_fill(const char *dir)
+{
+    static const size_t counts[] = {1, 4095, 4096, 5000, 1000000};
+    size_t size;
+    uint8_t *data = read_sample(dir, "icc.jpg", &size);
+    for (size_t n = 0; data && n < 2 * COUNT(counts); n++) {
+        size_t count = counts[n / 2];
+        uint8_t *longer = malloc(size + count);
+        if (!CHECK(longer))
+            break;
+        memcpy(longer, data, 2);
+        memset(longer + 2, n % 2 ? 0xff : 0, count);
+        memcpy(longer + 2 + count, data + 2, size - 2);
+        if (!CHECK(has_profile(longer, size + count)))
+            fprintf(stderr, "%zu bytes\n", count);
+        free(longer);
+    }
+    free(data);
+}
+
 // --- Text
 
 static bool has_line(NSString *text, const char *line)
@@ -447,6 +469,7 @@ int main(int argc, char **argv)
             CHECK(packed_profile(MAX_PROFILE));
             CHECK(!packed_profile(MAX_PROFILE + 1));
             test_parts(dir);
+            test_fill(dir);
             test_files(dir, temp);
             test_large(dir, temp);
             test_density(dir, temp);

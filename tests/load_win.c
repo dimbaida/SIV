@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include "histogram_run.h"
 #include "image_load.h"
 #include "load.h"
 

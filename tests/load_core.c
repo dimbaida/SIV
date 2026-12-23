@@ -40,10 +40,19 @@ struct image *test_load(const char *path, char *err, size_t err_len)
     return img;
 }
 
-// Counting isn't in core/ yet.
+// Two parts, like two threads of an app.
 bool test_histogram(struct histogram *hist, const struct image *img)
 {
-    (void)hist;
-    (void)img;
-    return false;
+    struct hist_part *even = hist_part_create(img);
+    struct hist_part *odd = hist_part_create(img);
+    bool ok = even && odd;
+    if (ok) {
+        for (int band = 0; band < hist_bands(img); band++)
+            hist_part_count(band % 2 ? odd : even, img, band);
+        hist_part_merge(even, odd);
+        hist_part_finish(even, img, hist);
+    }
+    hist_part_free(even);
+    hist_part_free(odd);
+    return ok;
 }

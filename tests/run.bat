@@ -16,7 +16,7 @@ del /q %OUT%\*.txt 2>nul
 set FLAGS=%CFLAGS% /W4 /Icore /Iwin\src /Ithird_party /Ithird_party\tinyexr\include /Fo%OUT%\
 clang-cl %FLAGS% /Fe%OUT%\dump.exe ^
     tests\dump.c tests\load_win.c core\*.c win\src\image_load.c ^
-    win\src\utf8.c win\src\histogram.c ^
+    win\src\utf8.c win\src\histogram_run.c ^
     build\win\exr.lib ole32.lib windowscodecs.lib || exit /b 1
 clang-cl %FLAGS% /Fe%OUT%\test_core.exe ^
     tests\test_core.c tests\load_core.c core\*.c build\win\exr.lib || exit /b 1

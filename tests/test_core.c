@@ -151,6 +151,120 @@ static void test_check_size(void)
     CHECK(image_check_size(16384, 16384, err, sizeof(err)));
 }
 
+static uint32_t channel_total(const struct histogram *hist, int c)
+{
+    uint32_t total = hist->below[c] + hist->above[c];
+    for (int n = 0; n < HIST_BINS; n++)
+        total += hist->bins[c][n];
+    return total;
+}
+
+// Values below, inside and above 0 to 1, but no NaN.
+static void fill(struct image *img)
+{
+    static const float f32[] = {-1, 0, 0.5f, 1, 2};
+    static const uint16_t f16[] = {0xbc00, 0, 0x3800, 0x3c00, 0x4000};
+    for (size_t n = 0; n < (size_t)img->w * img->h * 4; n++) {
+        if (img->depth == DEPTH_U8)
+            ((uint8_t *)img->pixels)[n] = (uint8_t)(n * 7);
+        else if (img->depth == DEPTH_U16)
+            ((uint16_t *)img->pixels)[n] = (uint16_t)(n * 997);
+        else if (img->depth == DEPTH_F16)
+            ((uint16_t *)img->pixels)[n] = f16[n % COUNT(f16)];
+        else
+            ((float *)img->pixels)[n] = f32[n % COUNT(f32)];
+    }
+}
+
+// The same as test_histogram(), with the bands counted from the last one, both
+// in one part and in a part for each. No band may be empty.
+static void check_backwards(const struct image *img,
+                            const struct histogram *want)
+{
+    static struct histogram hist;
+    struct hist_part *one = hist_part_create(img);
+    struct hist_part *merged = hist_part_create(img);
+    if (!CHECK(one && merged))
+        goto done;
+    for (int band = hist_bands(img) - 1; band >= 0; band--) {
+        struct hist_part *part = hist_part_create(img);
+        if (!CHECK(part))
+            goto done;
+        hist_part_count(part, img, band);
+        hist_part_finish(part, img, &hist);
+        CHECK(channel_total(&hist, 0) > 0);
+        hist_part_count(one, img, band);
+        hist_part_merge(merged, part);
+        hist_part_free(part);
+    }
+    hist_part_finish(one, img, &hist);
+    CHECK(!memcmp(&hist, want, sizeof(hist)));
+    hist_part_finish(merged, img, &hist);
+    CHECK(!memcmp(&hist, want, sizeof(hist)));
+
+done:
+    hist_part_free(one);
+    hist_part_free(merged);
+}
+
+static void test_every_pixel_counted(void)
+{
+    static const enum image_depth depths[] = {
+        DEPTH_U8, DEPTH_U16, DEPTH_F16, DEPTH_F32,
+    };
+    static const int heights[] = {1, 63, 64, 65, 128};
+    static struct histogram hist;
+    for (size_t d = 0; d < COUNT(depths); d++) {
+        for (size_t h = 0; h < COUNT(heights); h++) {
+            struct image *img = image_alloc(3, heights[h], depths[d]);
+            if (!CHECK(img))
+                return;
+            fill(img);
+            if (CHECK(test_histogram(&hist, img))) {
+                for (int c = 0; c < 4; c++)
+                    CHECK(channel_total(&hist, c) == 3u * heights[h]);
+                check_backwards(img, &hist);
+            }
+            image_free(img);
+        }
+    }
+}
+
+static void test_not_finite(void)
+{
+    static const float pixel[4] = {NAN, INFINITY, -INFINITY, 0.5f};
+    static struct histogram hist;
+    struct image *img = image_alloc(1, 1, DEPTH_F32);
+    if (!CHECK(img))
+        return;
+    memcpy(img->pixels, pixel, sizeof(pixel));
+    if (CHECK(test_histogram(&hist, img))) {
+        CHECK(channel_total(&hist, 0) == 0 && hist.min[0] > hist.max[0]);
+        CHECK(channel_total(&hist, 1) == 1 && hist.above[1] == 1);
+        CHECK(channel_total(&hist, 2) == 1 && hist.below[2] == 1);
+        CHECK(channel_total(&hist, 3) == 1 && hist.bins[3][128] == 1);
+    }
+    image_free(img);
+}
+
+// -0 and 0 are equal, but the minimum is -0 and the maximum 0 in any order.
+static void test_zeros(void)
+{
+    static struct histogram hist;
+    struct image *img = image_alloc(1, 128, DEPTH_F32);
+    if (!CHECK(img))
+        return;
+    float *p = img->pixels;
+    for (int n = 0; n < 128 * 4; n++)
+        p[n] = (n < 64 * 4) == (n % 2 == 0) ? 0.0f : -0.0f;
+    if (CHECK(test_histogram(&hist, img))) {
+        for (int c = 0; c < 4; c++)
+            CHECK(signbit(hist.min[c]) && !signbit(hist.max[c]));
+        check_backwards(img, &hist);
+    }
+    image_free(img);
+}
+
 // Not in the golden files, because each system may round differently.
 static void test_luminance_chroma(const char *dir)
 {
@@ -343,6 +457,9 @@ int main(int argc, char **argv)
         test_pixels();
         test_orient();
         test_check_size();
+        test_every_pixel_counted();
+        test_not_finite();
+        test_zeros();
         test_luminance_chroma(argv[1]);
         test_largest_coordinates(argv[1], "exr_none.exr");
         test_largest_coordinates(argv[1], "exr_noalpha.exr");

@@ -48,10 +48,9 @@ fi
 rm -rf build/mac/tests
 mkdir -p build/mac/tests
 cd build/mac/tests
-# win/src is only for histogram.h, which isn't in core/ yet.
 ls $ROOT/core/*.c $ROOT/tests/{dump,load_core,test_core}.c |
     xargs -P "$JOBS" -n 1 clang $CFLAGS $SANITIZE -Wall -Wextra -c \
-        -I$ROOT/core -I$ROOT/win/src -I$ROOT/third_party -I$EXR/include
+        -I$ROOT/core -I$ROOT/third_party -I$EXR/include
 CORE=$(ls $ROOT/core/*.c | sed 's|.*/\(.*\)\.c|\1.o|')
 for name in dump test_core; do
     clang $CFLAGS $SANITIZE -o $name $name.o load_core.o $CORE ../exr.a
@@ -65,10 +64,17 @@ build/mac/tests/dump images $SAMPLES >build/mac/tests/core.txt || {
     echo "dump images failed, core.txt ends at the file before."
     exit 1
 }
-diff build/mac/tests/core.txt tests/golden/core.txt || {
-    echo "build/mac/tests/core.txt is not the same as tests/golden/core.txt."
+build/mac/tests/dump histogram $SAMPLES >build/mac/tests/histogram.txt || {
+    echo "dump histogram failed, histogram.txt ends at the file before."
     exit 1
 }
+for name in core histogram; do
+    diff build/mac/tests/$name.txt tests/golden/$name.txt || {
+        echo "build/mac/tests/$name.txt is not the same as" \
+            "tests/golden/$name.txt."
+        exit 1
+    }
+done
 echo "All results are the same as in tests/golden."
 
 echo "Testing core/..."

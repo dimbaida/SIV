@@ -9,7 +9,7 @@
 #include <shlwapi.h>
 
 #include "cursor.h"
-#include "histogram.h"
+#include "histogram_run.h"
 #include "image.h"
 #include "info.h"
 #include "loader.h"
